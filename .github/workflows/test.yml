@@ -1,4 +1,4 @@
-name: Tests
+name: Test and publish
 on:
   push:
     branches: [main]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   unit:
     runs-on: ubuntu-latest
@@ -39,3 +39,22 @@ jobs:
           name: report-${{ matrix.project }}
           path: playwright-report
           retention-days: 7
+  # The site only changes when every test above has passed.
+  publish:
+    needs: [unit, browser]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: mkdir _site && cp -r index.html manifest.webmanifest sw.js css js icons _site/
+      - uses: actions/upload-pages-artifact@v5
+      - id: deploy
+        uses: actions/deploy-pages@v5
