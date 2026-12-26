@@ -1,4 +1,6 @@
-import { prepare, findGrids, snap, readPlan, rectify } from './detect.js';
+import { prepare, findGrids, snap } from './grid.js';
+import { rectify } from './image.js';
+import { readPlan } from './plan.js';
 
 let ctx = null; // working-size photo
 let full = null; // sharper copy, used only for the board picture

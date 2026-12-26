@@ -1,27 +1,30 @@
-// Network first (so updates arrive), cache as the offline fallback.
-const CACHE = 'casebook-v1';
-const FILES = ['./', './index.html', './css/app.css', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
-  ...['app', 'board', 'camera', 'detect', 'help', 'i18n', 'play', 'rules', 'scan', 'store', 'ui', 'worker'].map((f) => `./js/${f}.js`)];
+// Offline copy of the app. Each version is stored whole, so files of two
+// versions never mix. VERSION is a fingerprint of the files below: run
+// `npm run stamp` after changing any of them (the tests check it).
+const VERSION = '421222feeda0';
+const CACHE = `casebook-${VERSION}`;
+const FILES = [
+  'index.html', 'manifest.webmanifest', 'css/app.css',
+  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  ...['app', 'backup', 'board', 'camera', 'clues', 'corners', 'game', 'gestures', 'grid', 'help', 'i18n', 'image', 'people', 'picker', 'plan', 'play', 'reader', 'review', 'rules', 'scan', 'settings', 'store', 'ui', 'version', 'worker'].map((f) => `js/${f}.js`),
+];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
 });
+self.addEventListener('message', (e) => { if (e.data === 'activate') self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^(casebook|murdoku)-/.test(k) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    // 'murdoku' is what the caches were called before the app was renamed.
+    const old = (await caches.keys()).filter((k) => /^(casebook|murdoku)-/.test(k) && k !== CACHE);
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    const stored = await cache.match(e.request, { ignoreSearch: true });
-    // Always check with the server: hosts let browsers reuse old files for a while.
-    const net = fetch(e.request.url, { cache: 'no-cache' }).then((r) => {
-      if (r.ok) cache.put(e.request, r.clone());
-      return r;
-    });
-    if (!stored) return net;
-    net.catch(() => {});
-    // On a slow connection, do not keep the player waiting.
-    return Promise.race([net.catch(() => stored), new Promise((ok) => setTimeout(ok, 2500, stored))]);
+    const wanted = e.request.mode === 'navigate' ? 'index.html' : e.request;
+    return (await (await caches.open(CACHE)).match(wanted, { ignoreSearch: true })) || fetch(e.request);
   })());
 });

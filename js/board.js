@@ -6,7 +6,7 @@ export const MARGIN = 0.3; // of a square, kept around the scene: art pokes out
 const TINTS = ['#f4ead2', '#dfe8ee', '#e9dff0', '#e0ecd9', '#f3dcd5', '#d9e9e6', '#efe6c4', '#e3e0f0', '#eedfe6', '#dde6d0'];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function viewBox(N) {
+function viewBox(N) {
   const m = MARGIN * 100;
   return `${-m} ${-m} ${N * 100 + 2 * m} ${N * 100 + 2 * m}`;
 }
@@ -17,24 +17,34 @@ export function toCell(N, fx, fy) {
   return [fx * span - MARGIN, fy * span - MARGIN];
 }
 
-export function planSVG(plan, { tint = true, strong = false } = {}) {
+// The square under a point of the board picture, or -1.
+export function cellAt(N, fx, fy) {
+  const [x, y] = toCell(N, fx, fy).map(Math.floor);
+  return x < 0 || y < 0 || x >= N || y >= N ? -1 : y * N + x;
+}
+
+// review: over the photo, for checking what was read, so no colours of its own.
+export function planSVG(plan, { review = false } = {}) {
   const { N, out, blocked, seat, wallV, wallH } = plan;
   const room = computeRooms(N, out, wallV, wallH);
   let s = '';
   for (let i = 0; i < N * N; i++) {
-    if (out[i]) continue;
     const x = (i % N) * 100, y = ((i / N) | 0) * 100;
-    if (tint) s += `<rect x="${x}" y="${y}" width="100" height="100" fill="${TINTS[room[i] % TINTS.length]}" stroke="#8a7f92" stroke-width="1.5"/>`;
+    if (out[i]) {
+      if (review) s += `<rect x="${x}" y="${y}" width="100" height="100" fill="#f2ecf4" fill-opacity=".82"/>`;
+      continue;
+    }
+    if (!review) s += `<rect x="${x}" y="${y}" width="100" height="100" fill="${TINTS[room[i] % TINTS.length]}" stroke="#8a7f92" stroke-width="1.5"/>`;
     if (blocked[i]) s += `<rect x="${x + 1}" y="${y + 1}" width="98" height="98" fill="url(#hatch)"/>`;
-    if (seat[i]) s += `<rect x="${x + 10}" y="${y + 10}" width="80" height="80" rx="22" fill="none" stroke="${strong ? '#0b7a75' : '#8a7f92'}" stroke-width="${strong ? 6 : 4}"/>`;
+    if (seat[i]) s += `<rect x="${x + 10}" y="${y + 10}" width="80" height="80" rx="22" fill="none" stroke="${review ? '#0b7a75' : '#8a7f92'}" stroke-width="${review ? 6 : 4}"/>`;
   }
   let d = '';
   for (let r = 0; r < N; r++) for (let c = 0; c <= N; c++) if (wallV[r * (N + 1) + c]) d += `M${c * 100} ${r * 100}v100`;
   for (let r = 0; r <= N; r++) for (let c = 0; c < N; c++) if (wallH[r * N + c]) d += `M${c * 100} ${r * 100}h100`;
-  return s + `<path d="${d}" fill="none" stroke="${strong ? '#c0392b' : '#2a2230'}" stroke-width="${strong ? 9 : 8}" stroke-linecap="square"/>`;
+  return s + `<path d="${d}" fill="none" stroke="${review ? '#c0392b' : '#2a2230'}" stroke-width="${review ? 9 : 8}" stroke-linecap="square"/>`;
 }
 
-export const defs = `<defs><pattern id="hatch" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="16" height="16" fill="#6d6276" fill-opacity=".38"/><rect width="6" height="16" fill="#2a2230" fill-opacity=".34"/></pattern></defs>`;
+const defs = `<defs><pattern id="hatch" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="16" height="16" fill="#6d6276" fill-opacity=".38"/><rect width="6" height="16" fill="#2a2230" fill-opacity=".34"/></pattern></defs>`;
 
 export function marksSVG(plan, marks, info, { people, selected, dim, nudge, before }) {
   const { N, out, blocked } = plan;
@@ -72,7 +82,9 @@ export function marksSVG(plan, marks, info, { people, selected, dim, nudge, befo
     if (i === undefined) continue;
     const [x, y] = xy(i);
     const bad = info.clash.has(i), guess = before && before.placed[p.id] !== i;
-    s += `<g><circle cx="${x + 50}" cy="${y + 50}" r="41" fill="${p.color}" stroke="${bad ? '#ff3b30' : guess ? '#ffb020' : '#fffaf0'}" stroke-width="${bad ? 13 : 7}" ${guess ? 'stroke-dasharray="16 9"' : ''}/><text x="${x + 50}" y="${y + 52}" class="t" font-size="${p.letter.length > 1 ? 38 : 52}" fill="#fff">${esc(p.letter)}</text>${p.id === selected ? `<circle cx="${x + 50}" cy="${y + 50}" r="49" fill="none" stroke="#12a1a0" stroke-width="5"/>` : ''}</g>`;
+    s += `<g data-id="${esc(p.id)}"><circle cx="${x + 50}" cy="${y + 50}" r="41" fill="${p.color}" stroke="${bad ? '#ff3b30' : guess ? '#ffb020' : '#fffaf0'}" stroke-width="${bad ? 13 : 7}" ${guess ? 'stroke-dasharray="16 9"' : ''}/><text x="${x + 50}" y="${y + 52}" class="t" font-size="${p.letter.length > 1 ? 38 : 52}" fill="#fff">${esc(p.letter)}</text>${p.id === selected ? `<circle cx="${x + 50}" cy="${y + 50}" r="49" fill="none" stroke="#12a1a0" stroke-width="5"/>` : ''}</g>`;
   }
   return s;
 }
+
+export const boardSVG = (N, content) => `<svg viewBox="${viewBox(N)}">${defs}${content}</svg>`;

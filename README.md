@@ -16,30 +16,35 @@ This is a free, unofficial, fan-made tool for personal, non-commercial use with 
 
 If you hold rights in Murdoku and have a concern, please open an issue.
 
-## Host it on GitHub Pages
+## Development
 
-Push the repository, then in **Settings → Pages** choose *Deploy from a branch*, `main`, `/ (root)`. All paths are relative, so a project page such as `user.github.io/casebook/` works. The camera needs HTTPS, which Pages provides.
+There is no build step and the app has no dependencies: the files here are what the phone runs.
 
-`.gitignore` keeps photos out of the repository, because the book is copyrighted.
+    npm start         # http://localhost:8765, always serving the files as they are
+    npm test          # rules, moves, page reading, backups, translations
+    npm run test:e2e  # whole games in a browser; run `npm ci` once first
+    npm run stamp     # after changing the app: lets phones notice the new version
 
-## Run it locally
+GitHub Actions runs the tests on every push to `main` and every pull request, in Chromium and in WebKit, the engine of iPhones.
 
-    python3 -m http.server 8765
+A phone on the same network can open the development server, but browsers only allow the live camera on HTTPS or localhost.
 
-Then open http://localhost:8765. A phone on the same network can load it over plain HTTP, but browsers only allow the live camera on HTTPS or localhost.
+### Where things are
 
-## How scanning works
+| Files in `js/` | What they do |
+| --- | --- |
+| `app` | The case list, menu, backups and start-up |
+| `scan`, `camera`, `corners`, `review` | From photo to case, one file per screen |
+| `reader`, `worker`, `grid`, `plan`, `image` | Find the scene and the small plan, straighten them, read outline, walls, blocked squares and seats |
+| `play`, `picker`, `clues`, `people`, `board` | The game screen and its parts |
+| `game`, `rules` | Every move, undo, and the rules of the puzzle. No DOM, so easy to test |
+| `store`, `backup`, `settings` | What is kept on the device |
+| `i18n` | English and Hungarian. The English text is the key |
 
-`js/detect.js` finds the illustrated scene and the small plan below it, works out the grid size, straightens perspective and page curl, then reads the plan: outline, walls, blocked squares and seats. It is plain JavaScript running in a worker.
+### Checking against real pages
 
-## Languages
+The book is copyrighted, so its photos are not in the repository, and `.gitignore` keeps them out. The tests draw a made-up page instead. To check real pages, put your photos in the project root (this needs ImageMagick), run `npm run test:photos -- --update` once, compare the printed readings with the book, and from then on `npm run test:photos`.
 
-English and Hungarian, in `js/i18n.js`. The English text is the key. The choice is made on first start and kept in localStorage.
+### Releasing
 
-## Tests
-
-    node test/rules.mjs
-    node test/i18n.mjs
-    node test/golden.mjs
-
-`golden.mjs` needs ImageMagick and book photos in the project root; it compares each reading with `test/golden.json`. Neither is in the repository: add your own photos, run `node test/golden.mjs --update`, and check the printed readings by eye.
+GitHub Pages serves `main` as it is. Change the version in `package.json` and `js/version.js`, run `npm run stamp`, push, and tag the commit. Installed apps download a new version whole in the background and switch to it on a later start.

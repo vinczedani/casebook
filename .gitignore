@@ -7,3 +7,7 @@
 # Local only: readings of those photos, and editor settings.
 test/golden.json
 .claude/
+
+node_modules/
+test-results/
+playwright-report/

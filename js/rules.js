@@ -1,7 +1,31 @@
 // Board logic, free of any DOM so it can be tested in Node.
-import { computeRooms } from './detect.js';
 
-export { computeRooms };
+export const MIN_N = 4;
+export const MAX_N = 14;
+
+// Walls sit on edges: wallV[vi] is left of square (r, c), wallH[hi] above it.
+export const vi = (N, r, c) => r * (N + 1) + c;
+export const hi = (N, r, c) => r * N + c;
+
+export function computeRooms(N, out, wallV, wallH) {
+  const room = new Array(N * N).fill(-1);
+  let id = 0;
+  for (let s = 0; s < N * N; s++) {
+    if (out[s] || room[s] >= 0) continue;
+    const q = [s];
+    room[s] = id;
+    while (q.length) {
+      const i = q.pop(), r = (i / N) | 0, c = i % N;
+      const go = (j, wall) => { if (!wall && !out[j] && room[j] < 0) { room[j] = id; q.push(j); } };
+      if (c > 0) go(i - 1, wallV[vi(N, r, c)]);
+      if (c < N - 1) go(i + 1, wallV[vi(N, r, c + 1)]);
+      if (r > 0) go(i - N, wallH[hi(N, r, c)]);
+      if (r < N - 1) go(i + N, wallH[hi(N, r + 1, c)]);
+    }
+    id++;
+  }
+  return room;
+}
 
 export function emptyPlan(N) {
   return {
@@ -13,8 +37,6 @@ export function emptyPlan(N) {
     wallH: Array.from({ length: N * (N + 1) }, (_, i) => i < N || i >= N * N),
   };
 }
-
-export const emptyMarks = () => ({ placed: {}, notes: {}, x: {} });
 
 // Any edge between inside and outside is a wall, whatever was drawn.
 export function sealOutline(plan) {
@@ -75,13 +97,20 @@ export function checkAccusation(plan, marks, people, accusedId) {
   return { ok: true, company };
 }
 
-const COLORS = ['#c0392b', '#1f7a8c', '#b8650a', '#5b4bb5', '#2e7d46', '#a83279', '#3a5a9b', '#7a5c1e', '#0b7a75', '#8e3b46', '#5d6d1e', '#7b3fa0', '#a0522d'];
+// Corrections made by hand. A square is blocked or a seat, never both.
+export function toggleSquare(plan, kind, i) {
+  plan[kind][i] = !plan[kind][i];
+  if (plan[kind][i] && kind !== 'out') plan[kind === 'seat' ? 'blocked' : 'seat'][i] = false;
+  return sealOutline(plan);
+}
 
-// The book names suspects alphabetically and gives the victim a V.
-export function defaultPeople(N) {
-  const letters = 'ABCDEFGHIJKLMNOPQRSTU';
-  return Array.from({ length: N }, (_, i) =>
-    i === N - 1
-      ? { id: 'p' + i, letter: 'V', name: '', victim: true, color: '#1d1722' }
-      : { id: 'p' + i, letter: letters[i], name: '', victim: false, color: COLORS[i % COLORS.length] });
+// (x, y) in squares: flips the wall on the nearest edge.
+export function toggleWall(plan, x, y) {
+  const { N } = plan, c = Math.floor(x), r = Math.floor(y), dx = x - c, dy = y - r;
+  const [, walls, k] = [
+    [dx, 'wallV', vi(N, r, c)], [1 - dx, 'wallV', vi(N, r, c + 1)],
+    [dy, 'wallH', hi(N, r, c)], [1 - dy, 'wallH', hi(N, r + 1, c)],
+  ].sort((a, b) => a[0] - b[0])[0];
+  plan[walls][k] = !plan[walls][k];
+  return sealOutline(plan);
 }

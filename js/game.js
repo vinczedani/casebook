@@ -1,0 +1,124 @@
+// One case: what is saved, and every move the player can make. No DOM here.
+
+const UNDO_LIMIT = 300;
+const COLORS = ['#c0392b', '#1f7a8c', '#b8650a', '#5b4bb5', '#2e7d46', '#a83279', '#3a5a9b', '#7a5c1e', '#0b7a75', '#8e3b46', '#5d6d1e', '#7b3fa0', '#a0522d'];
+
+// The book names suspects alphabetically and gives the victim a V.
+export function defaultPeople(N) {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTU';
+  return Array.from({ length: N }, (_, i) =>
+    i === N - 1
+      ? { id: 'p' + i, letter: 'V', name: '', victim: true, color: '#1d1722' }
+      : { id: 'p' + i, letter: letters[i], name: '', victim: false, color: COLORS[i % COLORS.length] });
+}
+
+export const emptyMarks = () => ({ placed: {}, notes: {}, x: {} });
+const freshStart = (N) => ({ people: defaultPeople(N), marks: emptyMarks(), undo: [], redo: [], trial: null, solved: null });
+
+// scene = { N, plan, board, photo?, grids? }
+export function newCase(scene, title, now = Date.now()) {
+  return { id: crypto.randomUUID(), title, clues: [], elapsed: 0, created: now, updated: now, ...freshStart(scene.N), ...scene };
+}
+
+// Swap in a corrected scene. Marks only make sense on a board of the same
+// size, and nobody stays on a square that turned out to be blocked.
+export function withScene(c, scene, now = Date.now()) {
+  if (c.N !== scene.N) return { ...c, ...freshStart(scene.N), ...scene, updated: now };
+  const ok = (i) => !scene.plan.out[i] && !scene.plan.blocked[i];
+  const keep = (o, at) => Object.fromEntries(Object.entries(o).filter(([k, v]) => ok(at(k, v))));
+  const marks = { placed: keep(c.marks.placed, (_, i) => i), notes: keep(c.marks.notes, (i) => i), x: keep(c.marks.x, (i) => i) };
+  return { ...c, ...scene, marks, updated: now };
+}
+
+// Runs only while started; `elapsed` is in seconds.
+export function stopwatch(elapsed, now = Date.now) {
+  let since = 0;
+  const read = () => elapsed + (since && (now() - since) / 1000);
+  return {
+    read,
+    start() { since ||= now(); },
+    pause() { elapsed = read(); since = 0; },
+  };
+}
+
+// Moves on a case. `changed` runs after each one, to redraw and save.
+export function createGame(c, changed) {
+  const { people, plan } = c;
+  const snapshot = () => JSON.stringify(c.marks);
+  const record = (before) => {
+    if (before === snapshot()) return;
+    c.undo.push(before);
+    if (c.undo.length > UNDO_LIMIT) c.undo.shift();
+    c.redo = [];
+    changed();
+  };
+  const commit = (fn) => { const before = snapshot(); fn(c.marks); record(before); };
+  const step = (from, to) => {
+    if (!c[from].length || c.solved) return;
+    c[to].push(snapshot());
+    c.marks = JSON.parse(c[from].pop());
+    changed();
+  };
+  const usable = (i) => i >= 0 && !plan.out[i] && !plan.blocked[i];
+  const personAt = (i) => people.find((p) => c.marks.placed[p.id] === i);
+  const lift = (m, i) => { const p = personAt(i); if (p) delete m.placed[p.id]; };
+  let stroke = null;
+
+  return {
+    case: c,
+    usable,
+    personAt,
+    person: (id) => people.find((p) => p.id === id),
+    notesAt: (i) => c.marks.notes[i] || [],
+
+    // Puts someone on a square, or takes them off if they are already there.
+    place: (id, i) => commit((m) => {
+      if (m.placed[id] === i) { delete m.placed[id]; return; }
+      lift(m, i);
+      m.placed[id] = i;
+      delete m.x[i];
+    }),
+    note: (id, i) => commit((m) => {
+      const list = m.notes[i] || [];
+      const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+      if (!next.length) { delete m.notes[i]; return; }
+      m.notes[i] = next;
+      delete m.x[i];
+    }),
+    toggleCross: (i) => commit((m) => {
+      lift(m, i);
+      if (m.x[i]) delete m.x[i]; else m.x[i] = 1;
+    }),
+    clear: (i) => commit((m) => { if (personAt(i)) lift(m, i); else delete m.notes[i]; }),
+
+    // Dragging crosses over many squares is one move to undo. The first square
+    // decides whether the stroke adds or removes crosses.
+    startStroke(i) { stroke = { before: snapshot(), on: i < 0 || !c.marks.x[i] }; },
+    paint(i) {
+      if (!usable(i) || personAt(i) || !!c.marks.x[i] === stroke.on) return false;
+      if (stroke.on) c.marks.x[i] = 1; else delete c.marks.x[i];
+      return true;
+    },
+    endStroke() { if (stroke) record(stroke.before); stroke = null; },
+
+    undo: () => step('undo', 'redo'),
+    redo: () => step('redo', 'undo'),
+
+    startTrial() { c.trial = snapshot(); changed(); },
+    endTrial(keep) {
+      const before = JSON.parse(c.trial);
+      c.trial = null;
+      if (!keep) commit((m) => Object.assign(m, before));
+      changed();
+    },
+
+    solve(id, at = Date.now()) { c.solved = { by: id, at }; changed(); },
+    reopen() { c.solved = null; changed(); },
+    clearAll() {
+      c.solved = null;
+      c.trial = null;
+      commit((m) => Object.assign(m, emptyMarks()));
+      changed();
+    },
+  };
+}

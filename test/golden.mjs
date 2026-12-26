@@ -1,12 +1,14 @@
 // Runs the detector on the book photos (kept out of git) and compares with the
-// hand-checked readings. `node test/golden.mjs --update` rewrites them.
+// hand-checked readings. `npm run test:photos -- --update` rewrites them.
 // Pages are independent, so they run in a few parallel processes.
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { load, ascii } from './lib.mjs';
-import { prepare, findGrids, readPlan } from '../js/detect.js';
+import { load } from './lib.mjs';
+import { ascii } from './ascii.mjs';
+import { prepare, findGrids } from '../js/grid.js';
+import { readPlan } from '../js/plan.js';
 
 const self = fileURLToPath(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));

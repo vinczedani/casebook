@@ -183,6 +183,7 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); max-width: 88vw; width: max-content; padding: 11px 18px; border-radius: 14px; background: var(--paper); color: #251b2e; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .2s, transform .3s var(--ease); z-index: 30; text-align: center; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
+#app > main { animation: fade .22s; }
 @keyframes fade { from { opacity: 0 } }
 @keyframes grow { from { transform: scale(.6); opacity: 0 } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) } }
@@ -193,7 +194,7 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 @keyframes trace { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
 @keyframes sweep { from { transform: translateY(-95%) } to { transform: translateY(285%) } }
 @keyframes stamp { from { transform: rotate(-9deg) scale(2.6); opacity: 0 } to { transform: rotate(-9deg) } }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 @media (min-width: 700px) { .sheet { margin: auto; border-radius: 20px; } }
 
 @media (max-height: 740px) { .banner:not([hidden]) + .clue .clue-empty p { display: none; } }

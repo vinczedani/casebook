@@ -1,6 +1,6 @@
-// The English text is the key; {name} marks a value. test/i18n.mjs checks that
+// The English text is the key; {name} marks a value. The tests check that
 // everything passed to t() has a Hungarian line.
-import { settings, saveSettings } from './store.js';
+import { settings, saveSettings } from './settings.js';
 
 export const LANGS = { hu: 'Magyar', en: 'English' };
 
@@ -35,6 +35,7 @@ export const hu = {
   'Could not save. This browser may be out of space.': 'Nem sikerült menteni. Lehet, hogy elfogyott a tárhely.',
   'Not a backup from this app': 'Ez nem ennek az alkalmazásnak a mentése',
   'Backup is damaged': 'A mentés sérült',
+  'Something went wrong. Please try again.': 'Valami hiba történt. Próbáld újra.',
   'Could not save the picture': 'Nem sikerült menteni a képet',
 
   // rules
@@ -64,6 +65,7 @@ export const hu = {
   'Scan the scene page': 'Helyszín beolvasása',
   'Fit the scene and the small plan below it in view': 'A helyszín és az alatta lévő kis alaprajz is férjen bele a képbe',
   'The scanner stopped working': 'A beolvasás leállt',
+  'Version {v}': '{v} verzió',
   'Looking for clues…': 'Nyomok keresése…',
   'Found a {n} × {n} scene': 'Felismert helyszín: {n} × {n}',
   'No grid found. Drag the corners onto the scene.': 'Nem találok rácsot. Húzd a sarkokat a helyszín sarkaira.',
@@ -173,8 +175,7 @@ export function t(text, vars) {
 }
 
 export function setLang(lang) {
-  settings.lang = lang;
-  saveSettings();
+  saveSettings({ lang });
   applyLang();
 }
 
@@ -182,3 +183,7 @@ export function applyLang() {
   document.documentElement.lang = settings.lang || 'en';
   document.title = t('Casebook');
 }
+
+// An error whose message is meant for the player (and is translated above).
+export class Problem extends Error {}
+export const explain = (e) => (e instanceof Problem ? t(e.message) : t('Something went wrong. Please try again.'));

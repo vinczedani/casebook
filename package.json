@@ -1,0 +1,17 @@
+{
+  "name": "casebook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scan murder mystery grid puzzles from your own book and solve them on your phone",
+  "scripts": {
+    "start": "python3 -m http.server 8765",
+    "stamp": "node tools/stamp.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:e2e": "playwright test",
+    "test:photos": "node test/golden.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

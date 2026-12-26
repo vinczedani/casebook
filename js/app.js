@@ -1,23 +1,18 @@
-import { t, LANGS, setLang, applyLang } from './i18n.js';
-import { h, icon, toast, sheet, confirmSheet, clock } from './ui.js';
-import { allCases, putCase, removeCase, persist, exportAll, importAll, settings } from './store.js';
-import { scan } from './scan.js';
+import { t, LANGS, setLang, applyLang, Problem } from './i18n.js';
+import { h, icon, toast, complain, sheet, confirmSheet, segment, clock, reducedMotion } from './ui.js';
+import { allCases, putCase, putCases, removeCase, persist } from './store.js';
+import { pack, unpack, newer } from './backup.js';
+import { settings } from './settings.js';
+import { VERSION } from './version.js';
+import { scanCase, fixCase } from './scan.js';
 import { play } from './play.js';
 import { rules } from './help.js';
 
 const root = document.getElementById('app');
 let urls = [];
 
-// Cross-fades between screens where the browser supports it.
-function go(fn) {
-  if (!document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(fn());
-  const t = document.startViewTransition(fn);
-  t.ready.catch(() => {}); // skipped animations are fine, the update still runs
-  t.finished.catch(() => {});
-  return t.updateCallbackDone;
-}
-
-const progress = (c) => (c.solved ? t('Solved') : Object.keys(c.marks.placed).length || Object.keys(c.marks.x).length || Object.keys(c.marks.notes).length ? t('In progress') : t('New'));
+const untouched = ({ marks }) => [marks.placed, marks.notes, marks.x].every((m) => !Object.keys(m).length);
+const progress = (c) => (c.solved ? t('Solved') : untouched(c) ? t('New') : t('In progress'));
 
 async function home() {
   let cases = [];
@@ -26,35 +21,39 @@ async function home() {
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = cases.map((c) => URL.createObjectURL(c.board));
   const solved = cases.filter((c) => c.solved).length;
-  await go(() => {
-    root.replaceChildren(h('main', { class: 'home' },
-      h('header', { class: 'bar' }, h('h1', {}, t('Casebook')), h('button', { class: 'ib', 'aria-label': t('Menu'), onclick: menu }, icon('more'))),
-      cases.length
-        ? h('p', { class: 'sub' }, t('{a} of {b} solved', { a: solved, b: cases.length }))
-        : h('section', { class: 'empty' },
-          h('h2', {}, t('Scan a page, keep the book clean')),
-          h('p', {}, t('Point your camera at a scene in your book. The squares, walls and blocked spots are read for you, and your progress is saved on this phone.')),
-          h('button', { class: 'txt', onclick: () => rules() }, t('How to play'))),
-      h('div', { class: 'cases' }, cases.map((c, i) => h('article', { class: 'case' + (c.solved ? ' solved' : '') },
-        h('button', { class: 'open', 'aria-label': t('Open {name}', { name: c.title || t('Untitled case') }), onclick: () => open(c) },
-          h('img', { src: urls[i], alt: '', loading: 'lazy' }),
-          h('span', { class: 'meta' },
-            h('b', {}, c.title || t('Untitled case')),
-            h('small', {}, `${c.N} × ${c.N} · ${progress(c)}`),
-            h('small', {}, c.solved || c.elapsed > 1 ? clock(c.elapsed) : ''),
-            !c.solved && h('span', { class: 'meter' }, h('i', { style: `width:${(Object.keys(c.marks.placed).length / c.N) * 100}%` })))),
-        h('button', { class: 'ib', 'aria-label': t('Delete {name}', { name: c.title || t('Untitled case') }), onclick: () => confirmSheet(t('Delete this case?'), t('The scan and your progress are removed from this phone for good.'), t('Delete'), async () => { await removeCase(c.id); home(); }) }, icon('close'))))),
-      h('div', { class: 'fab-wrap' }, h('button', { class: 'btn primary fab', onclick: create }, icon('camera'), t('Scan a page')))));
-  });
+  root.replaceChildren(h('main', { class: 'home' },
+    h('header', { class: 'bar' }, h('h1', {}, t('Casebook')), h('button', { class: 'ib', 'aria-label': t('Menu'), onclick: menu }, icon('more'))),
+    cases.length
+      ? h('p', { class: 'sub' }, t('{a} of {b} solved', { a: solved, b: cases.length }))
+      : h('section', { class: 'empty' },
+        h('h2', {}, t('Scan a page, keep the book clean')),
+        h('p', {}, t('Point your camera at a scene in your book. The squares, walls and blocked spots are read for you, and your progress is saved on this phone.')),
+        h('button', { class: 'txt', onclick: () => rules() }, t('How to play'))),
+    h('div', { class: 'cases' }, cases.map((c, i) => card(c, urls[i]))),
+    h('div', { class: 'fab-wrap' }, h('button', { class: 'btn primary fab', onclick: create }, icon('camera'), t('Scan a page')))));
 }
 
-const screen = (c) => play(root, c, (next) => (next === 'fix' ? fix(c) : home()));
-const open = (c) => go(() => screen(c));
+function card(c, picture) {
+  const name = c.title || t('Untitled case');
+  const remove = () => confirmSheet(t('Delete this case?'), t('The scan and your progress are removed from this phone for good.'), t('Delete'), () => removeCase(c.id).then(home, complain));
+  return h('article', { class: 'case' + (c.solved ? ' solved' : '') },
+    h('button', { class: 'open', 'aria-label': t('Open {name}', { name }), onclick: () => open(c) },
+      h('img', { src: picture, alt: '', loading: 'lazy' }),
+      h('span', { class: 'meta' },
+        h('b', {}, name),
+        h('small', {}, `${c.N} × ${c.N} · ${progress(c)}`),
+        h('small', {}, c.solved || c.elapsed > 1 ? clock(c.elapsed) : ''),
+        !c.solved && h('span', { class: 'meter' }, h('i', { style: `width:${(Object.keys(c.marks.placed).length / c.N) * 100}%` })))),
+    h('button', { class: 'ib', 'aria-label': t('Delete {name}', { name }), onclick: remove }, icon('close')));
+}
+
+const open = (c) => play(root, c, (next) => (next === 'fix' ? fix(c) : home()));
 
 // The board grows out of where it sat on the scanned photo.
 function openFrom(c, from) {
-  if (!from || matchMedia('(prefers-reduced-motion: reduce)').matches) return open(c);
-  screen(c);
+  open(c);
+  if (!from || reducedMotion()) return;
+  root.querySelector('.play').style.animation = 'none'; // no fade: the photo is already there
   const frame = root.querySelector('.board-frame'), now = frame.getBoundingClientRect();
   frame.animate([
     { transform: `translate(${from.x - now.left}px,${from.y - now.top}px) scale(${from.w / now.width})`, transformOrigin: '0 0' },
@@ -62,19 +61,36 @@ function openFrom(c, from) {
   ], { duration: 560, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }
 
+const store = (c) => putCase(c).catch(() => toast(t('Could not save. This browser may be out of space.')));
+
 async function fix(c) {
-  const r = await scan(root, c);
-  if (r) await putCase(r.c).catch(() => toast(t('Could not save. This browser may be out of space.')));
+  const r = await fixCase(root, c);
+  if (r) await store(r.c);
   open(r ? r.c : c);
 }
 
 async function create() {
-  const r = await scan(root);
+  const r = await scanCase(root);
   if (!r) return home();
-  const { c, from } = r;
-  if (!c.title) c.title = t('Case {n}', { n: (await allCases().catch(() => [])).length + 1 });
-  try { await putCase(c); persist(); } catch { toast(t('Could not save. This browser may be out of space.')); }
-  openFrom(c, from);
+  r.c.title ||= t('Case {n}', { n: (await allCases().catch(() => [])).length + 1 });
+  await store(r.c);
+  persist();
+  openFrom(r.c, r.from);
+}
+
+async function backup() {
+  const f = new File([await pack(await allCases())], 'casebook-backup.json', { type: 'application/json' });
+  if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f] }).catch(() => {}); return; }
+  const url = URL.createObjectURL(f);
+  h('a', { href: url, download: f.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+async function restore(file) {
+  const cases = newer(unpack(await file.text()), await allCases());
+  await putCases(cases).catch(() => { throw new Problem('Could not save. This browser may be out of space.'); });
+  toast(t('Cases restored: {n}', { n: cases.length }));
+  home();
 }
 
 // First start on this device: nothing else is shown until a language is chosen.
@@ -88,27 +104,36 @@ function welcome() {
 
 function menu() {
   sheet(t('Casebook'), (b, close) => {
-    const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
-      if (!file.files[0]) return;
-      try { const n = await importAll(file.files[0]); close(); toast(t('Cases restored: {n}', { n })); home(); } catch (e) { toast(t(e.message)); }
+    const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => {
+      if (file.files[0]) restore(file.files[0]).then(close, complain);
     } });
     b.append(
-      h('div', { class: 'langs' }, h('span', {}, t('Language')), h('div', { class: 'seg' }, Object.entries(LANGS).map(([k, l]) =>
-        h('button', { class: k === settings.lang ? 'on' : '', lang: k, 'aria-pressed': String(k === settings.lang), onclick: () => { close(); setLang(k); home(); } }, l)))),
+      h('div', { class: 'langs' }, h('span', {}, t('Language')), segment(Object.entries(LANGS), settings.lang, (k) => { close(); setLang(k); home(); })),
       h('button', { class: 'item', onclick: () => { close(); rules(); } }, t('How to play')),
-      h('button', { class: 'item', onclick: async () => {
-        try {
-          const f = new File([await exportAll()], 'casebook-backup.json', { type: 'application/json' });
-          if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] }).catch(() => {});
-          else { const u = URL.createObjectURL(f); h('a', { href: u, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
-        } catch (e) { toast(t(e.message)); }
-      } }, t('Save a backup')),
+      h('button', { class: 'item', onclick: () => backup().catch(complain) }, t('Save a backup')),
       h('button', { class: 'item', onclick: () => file.click() }, t('Restore a backup')), file,
       h('p', { class: 'note' }, t('Scans and progress never leave this device. To install, use “Add to Home Screen” in your browser’s share menu.')),
-      h('p', { class: 'note' }, t('Free, unofficial fan-made tool for personal use with a book you own. Not affiliated with or endorsed by the author or publishers of Murdoku. It contains no puzzles or artwork from the books.')));
+      h('p', { class: 'note' }, t('Free, unofficial fan-made tool for personal use with a book you own. Not affiliated with or endorsed by the author or publishers of Murdoku. It contains no puzzles or artwork from the books.')),
+      h('p', { class: 'note' }, t('Version {v}', { v: VERSION })));
   });
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+// Offline copy. A new version is downloaded whole in the background and only
+// takes over here, at the start, so a running game never changes under you.
+async function keepOffline() {
+  const sw = navigator.serviceWorker;
+  if (!sw) return;
+  if (location.hostname === 'localhost') { // while developing, always use the files as they are
+    for (const reg of await sw.getRegistrations()) reg.unregister();
+    return;
+  }
+  const reg = await sw.register('./sw.js');
+  if (reg.waiting && sw.controller) {
+    sw.addEventListener('controllerchange', () => location.reload(), { once: true });
+    reg.waiting.postMessage('activate');
+  }
+}
+
+keepOffline().catch(() => {});
 applyLang();
 if (settings.lang) home(); else welcome();
