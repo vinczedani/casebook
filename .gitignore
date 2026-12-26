@@ -1,0 +1,9 @@
+# Photos of the book are copyrighted: keep them out of a public repo.
+*.jpeg
+*.jpg
+*.heic
+.DS_Store
+
+# Local only: readings of those photos, and editor settings.
+test/golden.json
+.claude/
