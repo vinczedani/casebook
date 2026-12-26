@@ -31,6 +31,7 @@ async function home() {
         h('button', { class: 'txt', onclick: () => rules() }, t('How to play'))),
     h('div', { class: 'cases' }, cases.map((c, i) => card(c, urls[i]))),
     h('div', { class: 'fab-wrap' }, h('button', { class: 'btn primary fab', onclick: create }, icon('camera'), t('Scan a page')))));
+  switchVersion();
 }
 
 function card(c, picture) {
@@ -118,8 +119,15 @@ function menu() {
   });
 }
 
-// Offline copy. A new version is downloaded whole in the background and only
-// takes over here, at the start, so a running game never changes under you.
+// Offline copy. A new version is downloaded whole in the background. The app
+// switches to it on the case list only, never during a game or a scan.
+let registration = null, outdated = false;
+function switchVersion() {
+  const idle = root.querySelector('.home, .welcome') && !document.querySelector('dialog');
+  if (!idle) return;
+  if (outdated) location.reload();
+  else if (navigator.serviceWorker?.controller) registration?.waiting?.postMessage('activate');
+}
 async function keepOffline() {
   const sw = navigator.serviceWorker;
   if (!sw) return;
@@ -127,11 +135,15 @@ async function keepOffline() {
     for (const reg of await sw.getRegistrations()) reg.unregister();
     return;
   }
-  const reg = await sw.register('./sw.js');
-  if (reg.waiting && sw.controller) {
-    sw.addEventListener('controllerchange', () => location.reload(), { once: true });
-    reg.waiting.postMessage('activate');
-  }
+  let had = !!sw.controller; // the first one ever is this same version
+  sw.addEventListener('controllerchange', () => {
+    if (had) { outdated = true; switchVersion(); }
+    had = true;
+  });
+  registration = await sw.register('./sw.js');
+  registration.addEventListener('updatefound', () => registration.installing?.addEventListener('statechange', switchVersion));
+  // A version already waiting only shows up here a moment later.
+  setTimeout(switchVersion, 500);
 }
 
 keepOffline().catch(() => {});

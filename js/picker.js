@@ -32,12 +32,20 @@ export function openPicker(game, i, spot, maybe) {
   function close() { back.remove(); }
   document.body.append(back);
 
-  // Below the square if it fits, else above; never on top of it.
-  const w = card.offsetWidth, ht = card.offsetHeight, middle = spot.x + spot.size / 2, below = spot.y + spot.size + 10;
-  const fits = below + ht < innerHeight - 8;
-  card.style.left = Math.max(8, Math.min(innerWidth - w - 8, middle - w / 2)) + 'px';
-  card.style.top = (fits ? below : Math.max(8, spot.y - ht - 10)) + 'px';
-  card.style.transformOrigin = `${middle - card.offsetLeft}px ${fits ? 0 : ht}px`;
+  // Below the square if it fits, else above, else beside; never on top of it.
+  const GAP = 10, EDGE = 8, w = card.offsetWidth, ht = card.offsetHeight;
+  const within = (v, max) => Math.max(EDGE, Math.min(max - EDGE, v));
+  const middle = [spot.x + spot.size / 2, spot.y + spot.size / 2];
+  let x = within(middle[0] - w / 2, innerWidth - w), y = spot.y + spot.size + GAP;
+  if (y + ht > innerHeight - EDGE) y = spot.y - ht - GAP;
+  if (y < EDGE) {
+    const right = spot.x + spot.size + GAP;
+    x = right + w <= innerWidth - EDGE ? right : within(spot.x - w - GAP, innerWidth - w);
+    y = within(middle[1] - ht / 2, innerHeight - ht);
+  }
+  card.style.left = x + 'px';
+  card.style.top = y + 'px';
+  card.style.transformOrigin = `${middle[0] - x}px ${middle[1] - y}px`;
   card.focus({ preventScroll: true });
   return close;
 }

@@ -34,11 +34,30 @@ async function run(mode, fn) {
   }
 }
 
-export const allCases = () => run('readonly', (s) => s.getAll());
+// Pictures are kept as plain bytes: WebKit cannot store blobs in private
+// windows. Cases saved by earlier versions hold blobs, which still load.
+const packed = new WeakMap(); // each picture is converted once, not on every save
+async function toBytes(blob) {
+  if (!packed.has(blob)) packed.set(blob, { type: blob.type, bytes: await blob.arrayBuffer() });
+  return packed.get(blob);
+}
+function toBlob(v) {
+  if (v instanceof Blob) return v;
+  const blob = new Blob([v.bytes], { type: v.type });
+  packed.set(blob, v);
+  return blob;
+}
+const freeze = async (c) => ({ ...c, board: await toBytes(c.board), clues: await Promise.all(c.clues.map(toBytes)), ...(c.photo && { photo: await toBytes(c.photo) }) });
+const thaw = (c) => ({ ...c, board: toBlob(c.board), clues: c.clues.map(toBlob), ...(c.photo && { photo: toBlob(c.photo) }) });
+
+export const allCases = async () => (await run('readonly', (s) => s.getAll())).map(thaw);
 export const removeCase = (id) => run('readwrite', (s) => s.delete(id));
 export const putCase = (c) => putCases([c]);
 // All or nothing.
-export const putCases = (list) => run('readwrite', (s) => { for (const c of list) s.put(c); });
+export async function putCases(list) {
+  const rows = await Promise.all(list.map(freeze));
+  await run('readwrite', (s) => { for (const c of rows) s.put(c); });
+}
 
 // Ask the browser not to evict our data. Installed apps are usually granted it.
 export const persist = () => navigator.storage?.persist?.().catch(() => false);

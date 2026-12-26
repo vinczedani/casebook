@@ -47,4 +47,4 @@ The book is copyrighted, so its photos are not in the repository, and `.gitignor
 
 ### Releasing
 
-GitHub Pages serves `main` as it is. Change the version in `package.json` and `js/version.js`, run `npm run stamp`, push, and tag the commit. Installed apps download a new version whole in the background and switch to it on a later start.
+GitHub Pages serves `main` as it is. Change the version in `package.json` and `js/version.js`, run `npm run stamp`, push, and tag the commit. Installed apps download a new version whole in the background and switch to it on the case list, never during a game.
