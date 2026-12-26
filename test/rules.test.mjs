@@ -42,6 +42,7 @@ test('the murderer is the one person alone with the victim', () => {
   assert.equal(says('p0'), 'ok');
   assert.equal(says('p1'), 'elsewhere');
   assert.equal(says('p0', marks({ placed: { p0: 7 } })), 'no-victim');
+  assert.equal(says('p0', marks({ placed: { p5: 0, p0: 7, p2: 14 } })), 'crowd', 'two are already too many');
   const open = { ...CASE, wallH: emptyPlan(6).wallH, wallV: emptyPlan(6).wallV };
   assert.equal(says('p0', m, open), 'crowd');
 });
