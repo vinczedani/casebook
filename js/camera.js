@@ -1,5 +1,6 @@
 // In-app camera. Frames go straight from the video into memory, so nothing is
 // ever written to the phone's photo library.
+import { t } from './i18n.js';
 import { h, icon, pickImage, decode, toast } from './ui.js';
 
 export const hasCamera = () => !!navigator.mediaDevices?.getUserMedia;
@@ -16,14 +17,14 @@ export function capture({ title, hint, watch }) {
     const path = document.createElementNS(ns, 'path');
     svg.append(path);
     const msg = h('p', { class: 'cam-hint', role: 'status' }, hint);
-    const shutter = h('button', { class: 'shutter', 'aria-label': 'Take picture', disabled: true, onclick: () => snap() });
+    const shutter = h('button', { class: 'shutter', 'aria-label': t('Take picture'), disabled: true, onclick: () => snap() });
     const flash = h('div', { class: 'cam-flash' });
     const root = h('div', { class: 'cam', role: 'dialog', 'aria-label': title },
       h('div', { class: 'cam-view' }, video, svg, h('div', { class: 'cam-frame' }, h('i'), h('i'), h('i'), h('i')), flash),
-      h('header', {}, h('button', { class: 'ib', 'aria-label': 'Close camera', onclick: () => finish(null) }, icon('close')), h('h2', {}, title), h('span', { class: 'ib' })),
+      h('header', {}, h('button', { class: 'ib', 'aria-label': t('Close camera'), onclick: () => finish(null) }, icon('close')), h('h2', {}, title), h('span', { class: 'ib' })),
       msg,
       h('footer', {},
-        h('button', { class: 'cam-side', onclick: fromFile }, 'Choose photo'),
+        h('button', { class: 'cam-side', onclick: fromFile }, t('Choose photo')),
         shutter,
         h('span', { class: 'cam-side' })));
     document.body.append(root);
@@ -43,7 +44,7 @@ export function capture({ title, hint, watch }) {
     async function fromFile() {
       const f = await pickImage();
       if (!f || !live) return;
-      try { finish(await decode(f)); } catch { toast('That file could not be opened as a picture.'); }
+      try { finish(await decode(f)); } catch { toast(t('That file could not be opened as a picture.')); }
     }
     function grab(max) {
       const k = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
@@ -73,7 +74,7 @@ export function capture({ title, hint, watch }) {
         path.setAttribute('d', r?.path || '');
         root.classList.toggle('locked', !!r?.locked);
         locks = r?.locked ? locks + 1 : 0;
-        msg.textContent = locks ? 'Got it, hold still…' : r?.path ? 'Almost. Get the small plan in view too.' : hint;
+        msg.textContent = locks ? t('Got it, hold still…') : r?.path ? t('Almost. Get the small plan in view too.') : hint;
         if (locks >= 2) return snap();
       }
       wake = setTimeout(look, 120);
@@ -97,8 +98,8 @@ export function capture({ title, hint, watch }) {
       } catch (e) {
         if (!live) return;
         msg.textContent = e.name === 'NotAllowedError'
-          ? 'Camera access is off for this site. Allow it in your browser settings, or choose a photo.'
-          : 'No camera available here. Choose a photo instead.';
+          ? t('Camera access is off for this site. Allow it in your browser settings, or choose a photo.')
+          : t('No camera available here. Choose a photo instead.');
       }
     })();
   });

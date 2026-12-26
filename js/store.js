@@ -1,3 +1,5 @@
+// The storage keys keep the app's first name, so cases saved before it was
+// renamed still open.
 // Everything lives in this browser: cases in IndexedDB, settings in localStorage.
 let dbp;
 function db() {
@@ -25,7 +27,7 @@ export const putCase = (c) => tx('readwrite', (s) => s.put(c));
 // Ask the browser not to evict our data. Installed apps are usually granted it.
 export const persist = () => navigator.storage?.persist?.().catch(() => false);
 
-const DEFAULTS = { view: 'scene', dim: true, nudge: false, timer: true };
+const DEFAULTS = { view: 'scene', dim: true, nudge: false, timer: true, helped: false, lang: '' };
 export const settings = (() => {
   let s;
   try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('murdoku') || '{}') }; } catch { s = { ...DEFAULTS }; }
@@ -53,16 +55,16 @@ function fromURL(url) {
 export async function exportAll() {
   const cases = await allCases();
   const out = [];
-  for (const c of cases) out.push({ ...c, board: await toURL(c.board), clues: await Promise.all(c.clues.map(toURL)) });
-  return new Blob([JSON.stringify({ app: 'murdoku', version: 1, cases: out })], { type: 'application/json' });
+  for (const c of cases) out.push({ ...c, board: await toURL(c.board), clues: await Promise.all(c.clues.map(toURL)), ...(c.photo && { photo: await toURL(c.photo) }) });
+  return new Blob([JSON.stringify({ app: 'casebook', version: 1, cases: out })], { type: 'application/json' });
 }
 
 export async function importAll(file) {
   const j = JSON.parse(await file.text());
-  if (j.app !== 'murdoku' || !Array.isArray(j.cases)) throw new Error('Not a backup from this app');
+  if (!['casebook', 'murdoku'].includes(j.app) || !Array.isArray(j.cases)) throw new Error('Not a backup from this app');
   const ready = j.cases.map((c) => {
     if (typeof c.id !== 'string' || !(c.N >= 4 && c.N <= 14) || !c.plan || !Array.isArray(c.people)) throw new Error('Backup is damaged');
-    return { ...c, board: fromURL(c.board), clues: c.clues.map(fromURL) };
+    return { ...c, board: fromURL(c.board), clues: c.clues.map(fromURL), ...(c.photo && { photo: fromURL(c.photo) }) };
   });
   // Never let an old backup overwrite newer progress.
   let added = 0;

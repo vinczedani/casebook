@@ -322,7 +322,8 @@ export function findGrids(ctx) {
     best[redo] = fitGrid(best[redo].p, maps, best[keep].N);
   }
   if (best) return { scene: best.scene, plan: best.plan };
-  const only = distinct.sort((a, b) => area(b.p) - area(a.p))[0];
+  // Alone, trust the clearest grid: the page outline is bigger but fits badly.
+  const only = distinct.sort((a, b) => b.score - a.score)[0];
   return { scene: only || null, plan: null };
 }
 

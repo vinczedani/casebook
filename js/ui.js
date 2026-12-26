@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 export function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -50,7 +51,7 @@ export function toast(text) {
 export function sheet(title, build) {
   const dlg = h('dialog', { class: 'sheet', 'aria-label': title });
   const close = () => dlg.close();
-  dlg.append(h('header', {}, h('h2', {}, title), h('button', { class: 'ib', 'aria-label': 'Close', onclick: close }, icon('close'))));
+  dlg.append(h('header', {}, h('h2', {}, title), h('button', { class: 'ib', 'aria-label': t('Close'), onclick: close }, icon('close'))));
   const body = h('div', { class: 'sheet-body' });
   dlg.append(body);
   build(body, close);
@@ -65,7 +66,7 @@ export function confirmSheet(title, text, action, fn) {
   sheet(title, (b, close) => b.append(
     h('p', {}, text),
     h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: close }, 'Cancel'),
+      h('button', { class: 'btn', onclick: close }, t('Cancel')),
       h('button', { class: 'btn danger', onclick: () => { close(); fn(); } }, action))));
 }
 
@@ -105,7 +106,7 @@ export function draw(img, max, turns = 0) {
   return c;
 }
 
-export const toBlob = (canvas, q = 0.85) => new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('Could not save the picture'))), 'image/jpeg', q));
+export const toBlob = (canvas, q = 0.85) => new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error(t('Could not save the picture')))), 'image/jpeg', q));
 
 export function clock(sec) {
   const s = Math.floor(sec % 60), m = Math.floor(sec / 60) % 60, hr = Math.floor(sec / 3600);

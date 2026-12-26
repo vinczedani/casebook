@@ -1,4 +1,5 @@
-import { h, icon, toast, draw, toBlob, gestures } from './ui.js';
+import { t } from './i18n.js';
+import { h, icon, toast, draw, decode, toBlob, gestures } from './ui.js';
 import { capture } from './camera.js';
 import { makeWarp } from './detect.js';
 import { emptyPlan, emptyMarks, defaultPeople, sealOutline } from './rules.js';
@@ -16,7 +17,7 @@ function startWorker() {
     open.delete(id);
     if (error) p.no(new Error(error)); else p.ok(result);
   };
-  w.onerror = () => { for (const p of open.values()) p.no(new Error('The scanner stopped working')); open.clear(); };
+  w.onerror = () => { for (const p of open.values()) p.no(new Error(t('The scanner stopped working'))); open.clear(); };
   return {
     call: (type, args, transfer = []) => new Promise((ok, no) => { open.set(++seq, { ok, no }); w.postMessage({ id: seq, type, args }, transfer); }),
     stop: () => w.terminate(),
@@ -41,20 +42,22 @@ function gridPath(p, N) {
   return d;
 }
 
-const HINT = 'Fit the scene and the small plan below it in view';
+// Clear enough to skip the correction screen (every clean test page is well above).
+const trusted = ({ scene, plan }) => !!plan && plan.N === scene.N && scene.score > 0.35 && plan.score > 0.45;
 
-// Runs the whole flow in `root`; resolves with a case ready to save, or null.
+// Runs the whole flow in `root`. Resolves with null, or {c, from}: the case to
+// save and where its board sat on screen. Pass `existing` to correct a case.
 export function scan(root, existing) {
   const worker = startWorker();
   return new Promise((resolve) => {
     const done = (c) => { worker.stop(); resolve(c); };
-    begin();
+    if (existing) fix(); else begin();
 
     async function begin() {
       root.replaceChildren(h('main', { class: 'scan' }));
       const shot = await capture({
-        title: 'Scan the scene page',
-        hint: HINT,
+        title: t('Scan the scene page'),
+        hint: t('Fit the scene and the small plan below it in view'),
         watch: async (canvas) => {
           const small = pixels(canvas);
           await worker.call('load', { small, large: null }, [small.data.buffer]);
@@ -62,7 +65,7 @@ export function scan(root, existing) {
           if (!g.scene) return null;
           return {
             path: gridPath(g.scene.p, g.scene.N) + (g.plan ? gridPath(g.plan.p, g.plan.N) : ''),
-            locked: !!g.plan && g.plan.N === g.scene.N && g.scene.score > 0.35 && g.plan.score > 0.45,
+            locked: trusted(g),
           };
         },
       });
@@ -71,7 +74,7 @@ export function scan(root, existing) {
 
     async function analyse(source, turns) {
       const small = draw(source, 1800, turns), large = draw(source, 3200, turns);
-      const status = h('p', { class: 'scan-status', role: 'status' }, 'Looking for clues…');
+      const status = h('p', { class: 'scan-status', role: 'status' }, t('Looking for clues…'));
       const NS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(NS, 'svg');
       svg.setAttribute('viewBox', `0 0 ${small.width} ${small.height}`);
@@ -83,12 +86,12 @@ export function scan(root, existing) {
         const a = pixels(small), b = pixels(large);
         await worker.call('load', { small: a, large: b }, [a.data.buffer, b.data.buffer]);
         [grids] = await Promise.all([worker.call('find'), wait(1100)]);
-      } catch (e) { toast(e.message); return done(null); }
+      } catch (e) { toast(t(e.message)); return done(null); }
 
       const photo = { source, turns, canvas: small };
       stage.classList.remove('sweeping');
       if (!grids.scene) {
-        toast('No grid found. Drag the corners onto the scene.');
+        toast(t('No grid found. Drag the corners onto the scene.'));
         const w = small.width, y = small.height * 0.2, s = w * 0.7;
         const box = [w * 0.15, y, w * 0.15 + s, y, w * 0.15 + s, y + s, w * 0.15, y + s, 0, 0, 0, 0, 0, 0];
         return adjust(photo, { scene: { p: box, N: 6 }, plan: null });
@@ -101,10 +104,58 @@ export function scan(root, existing) {
         path.setAttribute('class', 'trace');
         svg.append(path);
       }
-      status.textContent = `Found a ${grids.scene.N} × ${grids.scene.N} scene`;
+      status.textContent = t('Found a {n} × {n} scene', { n: grids.scene.N });
       navigator.vibrate?.(15);
       await wait(900);
-      review(photo, grids, stage);
+      if (!trusted(grids)) return review(photo, grids);
+      const r = await read(photo, grids);
+      if (!r) return;
+      const box = stage.getBoundingClientRect(), p = grids.scene.p, k = box.width / small.width;
+      finish(photo, grids, r.plan, r.canvas, '', {
+        x: box.left + ((p[0] + p[6]) / 2) * k, y: box.top + ((p[1] + p[3]) / 2) * k, w: ((p[2] + p[4] - p[0] - p[6]) / 2) * k,
+      });
+    }
+
+    async function read(photo, grids) {
+      const N = grids.scene.N;
+      const size = Math.round(Math.min(130, Math.floor(1500 / N)) * (N + 2 * MARGIN));
+      try {
+        const [plan, pic] = await Promise.all([
+          grids.plan ? worker.call('read', { p: grids.plan.p, N }) : emptyPlan(N),
+          worker.call('board', { p: grids.scene.p, size, margin: MARGIN / N }),
+        ]);
+        const canvas = h('canvas', { width: size, height: size });
+        canvas.getContext('2d').putImageData(new ImageData(pic.data, size, size), 0, 0);
+        return { plan, canvas };
+      } catch (e) { toast(t(e.message)); done(null); return null; }
+    }
+
+    // Correct a saved case. Cases from before photos were kept have no corners.
+    async function fix() {
+      const plan = JSON.parse(JSON.stringify(existing.plan));
+      try {
+        const canvas = draw(await decode(existing.board), 4000);
+        if (!existing.photo) return review(null, null, { plan, canvas });
+        const img = await decode(existing.photo);
+        const small = draw(img, 1800), a = pixels(small), b = pixels(draw(img, 3200));
+        await worker.call('load', { small: a, large: b }, [a.data.buffer, b.data.buffer]);
+        review({ source: img, turns: 0, canvas: small }, JSON.parse(JSON.stringify(existing.grids)), { plan, canvas });
+      } catch (e) { toast(t(e.message)); done(null); }
+    }
+
+    async function finish(photo, grids, plan, canvas, title, from) {
+      const { N, out, blocked, seat, wallV, wallH } = plan;
+      const now = Date.now();
+      try {
+        const scene = {
+          N, plan: { N, out, blocked, seat, wallV, wallH }, board: await toBlob(canvas), updated: now,
+          ...(photo && { photo: await toBlob(draw(photo.source, 2400, photo.turns), 0.8), grids }),
+        };
+        const fresh = { people: defaultPeople(N), marks: emptyMarks(), undo: [], redo: [], trial: null, solved: null };
+        // Marks only make sense on a board of the same size.
+        if (existing) done({ c: { ...existing, ...(existing.N === N ? {} : fresh), ...scene } });
+        else done({ c: { id: crypto.randomUUID(), title, clues: [], elapsed: 0, created: now, ...fresh, ...scene }, from });
+      } catch (e) { toast(t(e.message)); done(null); }
     }
 
     // ----- drag the corners by hand -----
@@ -114,7 +165,7 @@ export function scan(root, existing) {
       const lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       lines.setAttribute('viewBox', `0 0 ${canvas.width} ${canvas.height}`);
       const loupe = h('canvas', { class: 'loupe', width: 220, height: 220 });
-      const knobs = [0, 1, 2, 3].map((i) => h('button', { class: 'knob', 'aria-label': `Corner ${i + 1}`, 'data-i': String(i) }));
+      const knobs = [0, 1, 2, 3].map((i) => h('button', { class: 'knob', 'aria-label': t('Corner {n}', { n: i + 1 }), 'data-i': String(i) }));
       const stage = h('div', { class: 'scan-photo', style: `aspect-ratio:${canvas.width}/${canvas.height}` }, canvas, lines, ...knobs, loupe);
       const size = h('output', {});
       const seg = h('div', { class: 'seg' });
@@ -128,7 +179,7 @@ export function scan(root, existing) {
           if (g) { k.style.left = (g.p[i * 2] / canvas.width) * 100 + '%'; k.style.top = (g.p[i * 2 + 1] / canvas.height) * 100 + '%'; }
         });
         size.textContent = `${grids.scene.N} × ${grids.scene.N}`;
-        seg.replaceChildren(...[['scene', 'Scene'], ['plan', grids.plan ? 'Small plan' : 'Add small plan']].map(([k, label]) =>
+        seg.replaceChildren(...[['scene', t('Scene')], ['plan', grids.plan ? t('Small plan') : t('Add small plan')]].map(([k, label]) =>
           h('button', { class: k === active ? 'on' : '', 'aria-pressed': String(k === active), onclick: () => {
             if (k === 'plan' && !grids.plan) {
               const w = canvas.width, y = canvas.height * 0.6, s = w * 0.36;
@@ -180,34 +231,23 @@ export function scan(root, existing) {
 
       root.replaceChildren(h('main', { class: 'scan' },
         h('header', { class: 'bar' },
-          h('button', { class: 'ib', 'aria-label': 'Cancel', onclick: () => done(null) }, icon('close')),
-          h('h1', {}, 'Line up the grid'),
-          h('button', { class: 'txt', onclick: () => analyse(photo.source, photo.turns + 1) }, 'Rotate')),
+          h('button', { class: 'ib', 'aria-label': t('Cancel'), onclick: () => done(null) }, icon('close')),
+          h('h1', {}, t('Line up the grid')),
+          h('button', { class: 'txt', onclick: () => analyse(photo.source, photo.turns + 1) }, t('Rotate'))),
         seg, stage,
         h('footer', { class: 'dock' },
           h('div', { class: 'stepper' },
-            h('button', { 'aria-label': 'Fewer squares', onclick: () => resize(-1) }, '−'), size,
-            h('button', { 'aria-label': 'More squares', onclick: () => resize(1) }, '+')),
-          h('button', { class: 'btn primary', onclick: () => review(photo, grids) }, 'Continue'))));
+            h('button', { 'aria-label': t('Fewer squares'), onclick: () => resize(-1) }, '−'), size,
+            h('button', { 'aria-label': t('More squares'), onclick: () => resize(1) }, '+')),
+          h('button', { class: 'btn primary', onclick: () => review(photo, grids) }, t('Continue')))));
       render();
     }
 
     // ----- check what was read -----
-    async function review(photo, grids, fromStage) {
-      const N = grids.scene.N;
-      const px = Math.min(130, Math.floor(1500 / N));
-      const size = Math.round(px * (N + 2 * MARGIN));
-      let plan, pic;
-      try {
-        [plan, pic] = await Promise.all([
-          grids.plan ? worker.call('read', { p: grids.plan.p, N }) : emptyPlan(N),
-          worker.call('board', { p: grids.scene.p, size, margin: MARGIN / N }),
-        ]);
-      } catch (e) { toast(e.message); return done(null); }
-      const canvas = h('canvas', { width: size, height: size });
-      canvas.getContext('2d').putImageData(new ImageData(pic.data, size, size), 0, 0);
-
-      const old = fromStage?.getBoundingClientRect();
+    async function review(photo, grids, ready) {
+      const r = ready || await read(photo, grids);
+      if (!r) return;
+      const { plan, canvas } = r, { N } = plan;
       let tool = 'blocked';
       const over = h('div', { class: 'over' });
       const inner = h('div', { class: 'board-inner' }, canvas, over);
@@ -216,7 +256,7 @@ export function scan(root, existing) {
       const render = () => {
         sealOutline(plan);
         over.innerHTML = `<svg viewBox="${viewBox(N)}">${defs}${plan.out.map((o, i) => (o ? `<rect x="${(i % N) * 100}" y="${((i / N) | 0) * 100}" width="100" height="100" fill="#f2ecf4" fill-opacity=".82"/>` : '')).join('')}${planSVG(plan, { tint: false, strong: true })}</svg>`;
-        seg.replaceChildren(...[['blocked', 'Blocked'], ['seat', 'Seat'], ['wall', 'Wall'], ['out', 'Outside']].map(([k, l]) =>
+        seg.replaceChildren(...[['blocked', t('Blocked')], ['seat', t('Seat')], ['wall', t('Wall')], ['out', t('Outside')]].map(([k, l]) =>
           h('button', { class: k === tool ? 'on' : '', 'aria-pressed': String(k === tool), onclick: () => { tool = k; render(); } }, l)));
       };
       render();
@@ -238,39 +278,19 @@ export function scan(root, existing) {
           render();
         },
       });
-      const title = h('input', { type: 'text', maxlength: 60, placeholder: 'Page or case name', 'aria-label': 'Case name', value: existing?.title || '' });
-      const save = h('button', { class: 'btn primary', onclick: async () => {
-        save.disabled = true;
-        const board = await toBlob(canvas);
-        const now = Date.now();
-        done({
-          id: existing?.id || crypto.randomUUID(), title: title.value.trim(), N, plan: { N, out: plan.out, blocked: plan.blocked, seat: plan.seat, wallV: plan.wallV, wallH: plan.wallH },
-          board, clues: [], people: defaultPeople(N), marks: emptyMarks(), undo: [], redo: [], trial: null, elapsed: 0, solved: null, created: now, updated: now,
-        });
-      } }, 'Open the case');
-      const count = plan.blocked.filter(Boolean).length;
+      const title = !existing && h('input', { type: 'text', maxlength: 60, placeholder: t('Page or case name'), 'aria-label': t('Case name') });
+      const save = h('button', { class: 'btn primary', onclick: () => { save.disabled = true; finish(photo, grids, plan, canvas, title ? title.value.trim() : ''); } }, existing ? t('Save') : t('Open the case'));
       root.replaceChildren(h('main', { class: 'scan' },
         h('header', { class: 'bar' },
-          h('button', { class: 'ib', 'aria-label': 'Cancel', onclick: () => done(null) }, icon('close')),
-          h('h1', {}, 'Check the scene'),
-          h('button', { class: 'txt', onclick: () => adjust(photo, grids) }, 'Corners')),
+          h('button', { class: 'ib', 'aria-label': t('Cancel'), onclick: () => done(null) }, icon('close')),
+          h('h1', {}, existing ? t('Fix the scene') : t('Check the scene')),
+          photo && h('button', { class: 'txt', onclick: () => adjust(photo, grids) }, t('Corners'))),
         frame,
-        h('p', { class: 'note' }, grids.plan
-          ? `Read ${count} blocked squares from the plan. Tap a square to correct it, or a square's edge for walls.`
-          : 'The small plan was not found, so mark blocked squares and walls yourself, or line it up under Corners.'),
+        h('p', { class: 'note' }, existing || grids.plan
+          ? t('Tap a square to correct it. For walls, choose Wall and tap a square near its edge.')
+          : t('The small plan was not found, so mark blocked squares and walls yourself, or line it up under Corners.')),
         seg,
         h('footer', { class: 'dock' }, title, save)));
-
-      // The board grows out of where it sat on the photo.
-      if (old && !reduced()) {
-        const now = frame.getBoundingClientRect(), p = grids.scene.p, k = old.width / photo.canvas.width;
-        const x = old.left + ((p[0] + p[6]) / 2) * k, y = old.top + ((p[1] + p[3]) / 2) * k, w = ((p[2] + p[4] - p[0] - p[6]) / 2) * k;
-        frame.animate([
-          { transform: `translate(${x - now.left}px,${y - now.top}px) scale(${w / now.width})`, transformOrigin: '0 0' },
-          { transform: 'none', transformOrigin: '0 0' },
-        ], { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)' });
-        over.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: 900 });
-      }
     }
   });
 }
