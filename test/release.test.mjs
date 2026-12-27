@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { fingerprint, listed, stamped } from '../tools/stamp.mjs';
-import { VERSION } from '../js/version.js';
+import { fingerprint, listed, stamped, versionFile } from '../tools/stamp.mjs';
 
 const root = new URL('..', import.meta.url);
 
@@ -16,5 +15,5 @@ test('sw.js is stamped, so phones notice the new version', () => {
 });
 
 test('the version shown in the app is the released one', () => {
-  assert.equal(VERSION, JSON.parse(readFileSync(new URL('package.json', root))).version);
+  assert.equal(readFileSync(new URL('js/version.js', root), 'utf8'), versionFile(), 'Run `npm run stamp`');
 });

@@ -11,6 +11,7 @@ import { cluePages } from './clues.js';
 import { rules } from './help.js';
 import { putCase } from './store.js';
 import { settings, saveSettings } from './settings.js';
+import { VERSION } from './version.js';
 
 // Functions, because the language can change while the app runs.
 const TOOLS = () => [['place', t('Place'), 'pin'], ['maybe', t('Maybe'), 'pencil'], ['cross', t('Nobody'), 'cross']];
@@ -215,7 +216,8 @@ export function play(root, c, exit) {
         toggle('dim', t('Shade used rows and columns'), t('Darkens squares nobody else can take')),
         toggle('nudge', t('Point out last squares'), t('Outlines the only square left in a line')),
         toggle('timer', t('Show timer'), t('Stops while the app is closed')),
-        item(t('Clear all marks'), () => confirmSheet(t('Clear all marks?'), t('Everyone leaves the board. You can still undo this.'), t('Clear'), () => { watch.start(); game.clearAll(); }), 'warn'));
+        item(t('Clear all marks'), () => confirmSheet(t('Clear all marks?'), t('Everyone leaves the board. You can still undo this.'), t('Clear'), () => { watch.start(); game.clearAll(); }), 'warn'),
+        h('p', { class: 'note' }, t('Version {v}', { v: VERSION })));
     });
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "casebook",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Scan murder mystery grid puzzles from your own book and solve them on your phone",

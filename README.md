@@ -23,7 +23,7 @@ There is no build step and the app has no dependencies: the files here are what 
     npm start         # http://localhost:8765, always serving the files as they are
     npm test          # rules, moves, page reading, backups, translations
     npm run test:e2e  # whole games in a browser; run `npm ci` once first
-    npm run stamp     # after changing the app: lets phones notice the new version
+    npm run stamp     # after changing the app: lets phones notice it, and copies the version from package.json
 
 GitHub Actions runs the tests on every push to `main` and every pull request, in Chromium and in WebKit, the engine of iPhones. A push to `main` is published only if they all pass.
 
@@ -47,4 +47,4 @@ The book is copyrighted, so its photos are not in the repository, and `.gitignor
 
 ### Releasing
 
-A push to `main` goes live once its tests pass (in a fork, set **Settings → Pages → Source** to *GitHub Actions*). Change the version in `package.json` and `js/version.js`, run `npm run stamp`, push, and tag the commit. Installed apps download a new version whole in the background and switch to it on the case list, never during a game.
+A push to `main` goes live once its tests pass (in a fork, set **Settings → Pages → Source** to *GitHub Actions*). Change the version in `package.json` (the only place it is set), run `npm run stamp`, push, and tag the commit. Installed apps download a new version whole in the background and switch to it on the case list, never during a game.

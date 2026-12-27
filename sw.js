@@ -1,7 +1,7 @@
 // Offline copy of the app. Each version is stored whole, so files of two
 // versions never mix. VERSION is a fingerprint of the files below: run
 // `npm run stamp` after changing any of them (the tests check it).
-const VERSION = '3a669776b913';
+const VERSION = '9dc808a6f60a';
 const CACHE = `casebook-${VERSION}`;
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css',

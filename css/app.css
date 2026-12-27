@@ -38,6 +38,9 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 .case .open { flex: 1; min-width: 0; display: flex; gap: 14px; padding: 10px; text-align: left; }
 .case img { width: 92px; height: 92px; border-radius: 9px; object-fit: cover; background: var(--line); }
 .case.solved img { filter: saturate(.35); }
+.thumb { position: relative; flex: none; height: 92px; }
+.thumb .stamp { width: min-content; padding: 3px 7px; border-width: 3px; border-radius: 6px; font-size: 14px; line-height: 1.05; text-align: center; animation-delay: .3s; }
+.thumb .stamp:lang(hu) { padding: 5px; font-size: 11.5px; } /* one long word */
 .case .ib { color: var(--soft); }
 .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; justify-content: center; }
 .meta b { font: 600 18px/1.25 var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

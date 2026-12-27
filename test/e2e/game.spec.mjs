@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, SCENE, SOLUTION } from './app.mjs';
+
+const { version } = JSON.parse(readFileSync('package.json'));
 
 test('scan a page, solve the case, and find it solved later', async ({ page, app }) => {
   await app.newGame();
@@ -15,10 +18,22 @@ test('scan a page, solve the case, and find it solved later', async ({ page, app
   await app.home();
   await page.reload();
   await expect(page.getByText('1 of 1 solved')).toBeVisible();
+  await expect(page.locator('.case.solved .stamp')).toHaveText('Case closed');
+  await app.menu();
+  await app.button('Magyar').click();
+  const stamp = page.locator('.case.solved .stamp');
+  await expect(stamp).toHaveText('Megoldva');
+  await app.settled('.case.solved .stamp');
+  const [mark, picture] = [await stamp.boundingBox(), await page.locator('.case.solved .thumb').boundingBox()];
+  expect(mark.x >= picture.x - 3 && mark.x + mark.width <= picture.x + picture.width + 3, 'the stamp stays on the picture').toBe(true);
+  await page.getByRole('button', { name: 'Menü', exact: true }).click();
+  await app.button('English').click();
   await app.button('Open Case 1').click();
   await app.sees('ABCDEV');
   await app.button('Reopen').click();
   await expect(app.button('Name the murderer')).toBeVisible();
+  await app.menu();
+  await expect(page.getByText(`Version ${version}`)).toBeVisible();
 });
 
 test('progress survives the page being closed at any moment', async ({ page, app }) => {

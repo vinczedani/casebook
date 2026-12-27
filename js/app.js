@@ -39,7 +39,9 @@ function card(c, picture) {
   const remove = () => confirmSheet(t('Delete this case?'), t('The scan and your progress are removed from this phone for good.'), t('Delete'), () => removeCase(c.id).then(home, complain));
   return h('article', { class: 'case' + (c.solved ? ' solved' : '') },
     h('button', { class: 'open', 'aria-label': t('Open {name}', { name }), onclick: () => open(c) },
-      h('img', { src: picture, alt: '', loading: 'lazy' }),
+      h('span', { class: 'thumb' },
+        h('img', { src: picture, alt: '', loading: 'lazy' }),
+        c.solved && h('span', { class: 'stamp', 'aria-hidden': 'true' }, t('Case closed'))),
       h('span', { class: 'meta' },
         h('b', {}, name),
         h('small', {}, `${c.N} × ${c.N} · ${progress(c)}`),
