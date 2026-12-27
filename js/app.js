@@ -44,9 +44,9 @@ function card(c, picture) {
         c.solved && h('span', { class: 'stamp', 'aria-hidden': 'true' }, t('Case closed'))),
       h('span', { class: 'meta' },
         h('b', {}, name),
-        h('small', {}, `${c.N} × ${c.N} · ${progress(c)}`),
+        h('small', {}, `${c.plan.cols} × ${c.plan.rows} · ${progress(c)}`),
         h('small', {}, c.solved || c.elapsed > 1 ? clock(c.elapsed) : ''),
-        !c.solved && h('span', { class: 'meter' }, h('i', { style: `width:${(Object.keys(c.marks.placed).length / c.N) * 100}%` })))),
+        !c.solved && h('span', { class: 'meter' }, h('i', { style: `width:${(Object.keys(c.marks.placed).length / c.people.length) * 100}%` })))),
     h('button', { class: 'ib', 'aria-label': t('Delete {name}', { name }), onclick: remove }, icon('close')));
 }
 
@@ -58,8 +58,9 @@ function openFrom(c, from) {
   if (!from || reducedMotion()) return;
   root.querySelector('.play').style.animation = 'none'; // no fade: the photo is already there
   const frame = root.querySelector('.board-frame'), now = frame.getBoundingClientRect();
+  const board = frame.querySelector('.board-inner').getBoundingClientRect(), k = from.w / board.width;
   frame.animate([
-    { transform: `translate(${from.x - now.left}px,${from.y - now.top}px) scale(${from.w / now.width})`, transformOrigin: '0 0' },
+    { transform: `translate(${from.x - now.left - k * (board.left - now.left)}px,${from.y - now.top}px) scale(${k})`, transformOrigin: '0 0' },
     { transform: 'none', transformOrigin: '0 0' },
   ], { duration: 560, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }

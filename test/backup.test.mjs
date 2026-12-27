@@ -6,8 +6,8 @@ import { CASE } from './page.mjs';
 
 const picture = (n) => new Blob([Uint8Array.from({ length: 20_000 }, (_, i) => (i * n) % 256)], { type: 'image/jpeg' });
 function full() {
-  const quad = { N: 6, p: new Array(14).fill(1.5), score: 0.6 };
-  const c = newCase({ N: 6, plan: structuredClone(CASE), board: picture(3), photo: picture(5), grids: { scene: quad, plan: quad } }, 'Árvíztűrő <b>');
+  const quad = { cols: 6, rows: 6, p: new Array(14).fill(1.5), score: 0.6 };
+  const c = newCase({ plan: structuredClone(CASE), board: picture(3), photo: picture(5), grids: { scene: quad, plan: quad } }, 'Árvíztűrő <b>');
   c.clues = [picture(7), picture(11)];
   const game = createGame(c, () => {});
   game.place('p0', 0);
@@ -29,12 +29,14 @@ test('a backup brings back everything', async () => {
   assert.deepEqual(plain(back), plain(c));
 });
 
-test('backups from before the rename, and cases without a photo, still work', async () => {
+test('backups from the first versions, and cases without a photo, still work', async () => {
   const c = full();
   delete c.photo;
   delete c.grids;
   const file = JSON.parse(await pack([c]));
   file.app = 'murdoku';
+  const { cols, rows, ...plan } = file.cases[0].plan;
+  Object.assign(file.cases[0], { N: 6, plan: { N: 6, ...plan } });
   assert.equal(unpack(JSON.stringify(file)).length, 1);
 });
 
@@ -47,7 +49,7 @@ test('other files are refused', () => {
 test('damaged or tampered cases are refused', async () => {
   const good = await pack([full()]);
   const breaks = {
-    'size': (c) => { c.N = 99; },
+    'size': (c) => { c.plan.cols = 99; },
     'missing plan': (c) => { delete c.plan; },
     'short plan': (c) => { c.plan.blocked.pop(); },
     'missing people': (c) => { c.people.pop(); },

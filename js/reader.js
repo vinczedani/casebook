@@ -2,8 +2,8 @@
 import { Problem } from './i18n.js';
 import { h, draw } from './ui.js';
 import { makeWarp } from './image.js';
-import { emptyPlan } from './rules.js';
-import { MARGIN } from './board.js';
+import { emptyPlan, sameSize } from './rules.js';
+import { MARGIN, span } from './board.js';
 
 const pixels = (canvas) => {
   const { data, width, height } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
@@ -39,38 +39,53 @@ export function startReader() {
       return canvas;
     },
     find: () => call('find'),
-    snap: ({ p, N }) => call('snap', { p, N }),
+    snap: ({ p, cols, rows }) => call('snap', { p, cols, rows }),
     // The plan, and the scene straightened into a board picture.
-    async read({ scene: { p, N }, plan }) {
-      const size = Math.round(Math.min(130, Math.floor(1500 / N)) * (N + 2 * MARGIN));
+    async read({ scene: { p, cols, rows }, plan }) {
+      const square = Math.min(130, Math.floor(1500 / Math.max(cols, rows)));
+      const [width, height] = span({ cols, rows }).map((n) => Math.round(n * square));
       const [read, pic] = await Promise.all([
-        plan ? call('read', { p: plan.p, N }) : emptyPlan(N),
-        call('board', { p, size, margin: MARGIN / N }),
+        plan ? call('read', { p: plan.p, cols, rows }) : emptyPlan({ cols, rows }),
+        call('board', { p, width, height, marginX: MARGIN / cols, marginY: MARGIN / rows }),
       ]);
-      const board = h('canvas', { width: size, height: size });
-      board.getContext('2d').putImageData(new ImageData(pic.data, size, size), 0, 0);
-      const { out, blocked, seat, wallV, wallH } = read;
-      return { plan: { N, out, blocked, seat, wallV, wallH }, board };
+      const board = h('canvas', { width, height });
+      board.getContext('2d').putImageData(new ImageData(pic.data, width, height), 0, 0);
+      return { plan: read, board };
     },
     stop: () => worker.terminate(),
   };
 }
 
 // Clear enough to skip the correction screen (every clean test page is well above).
-export const trusted = ({ scene, plan }) => !!scene && !!plan && plan.N === scene.N && scene.score > 0.35 && plan.score > 0.45;
+export const trusted = ({ scene, plan }) => !!scene && !!plan && sameSize(plan, scene) && scene.score > 0.35 && plan.score > 0.45;
 
-// A square to start from when a grid has to be placed by hand.
-export const squareGrid = (x, y, side, N) => ({ N, p: [x, y, x + side, y, x + side, y + side, x, y + side, 0, 0, 0, 0, 0, 0] });
+// Quarter turns clockwise that bring the small plan below the scene, where the
+// book always has it.
+export function turnsNeeded({ scene, plan }) {
+  if (!scene || !plan) return 0;
+  const middle = ({ p }, k) => p[k] + p[k + 2] + p[k + 4] + p[k + 6];
+  const x = middle(plan, 0) - middle(scene, 0), y = middle(plan, 1) - middle(scene, 1);
+  if (Math.abs(y) >= Math.abs(x)) return y > 0 ? 0 : 2;
+  return x > 0 ? 1 : 3;
+}
+
+// Something to start from when a grid has to be placed by hand.
+export function straightGrid(x, y, width, { cols, rows }) {
+  const right = x + width, bottom = y + (width * rows) / cols;
+  return { cols, rows, p: [x, y, right, y, right, bottom, x, bottom, 0, 0, 0, 0, 0, 0] };
+}
 
 // Curved grid lines over the photo, as SVG path data.
-export function gridPath({ p, N }) {
+export function gridPath({ p, cols, rows }) {
   const warp = makeWarp(p), pt = [0, 0];
   let d = '';
-  for (let i = 0; i <= N; i++) for (const flip of [false, true]) {
+  const line = (at) => {
     for (let k = 0; k <= 8; k++) {
-      warp(flip ? k / 8 : i / N, flip ? i / N : k / 8, pt);
+      warp(...at(k / 8), pt);
       d += (k ? 'L' : 'M') + pt[0].toFixed(1) + ' ' + pt[1].toFixed(1);
     }
-  }
+  };
+  for (let i = 0; i <= cols; i++) line((t) => [i / cols, t]);
+  for (let i = 0; i <= rows; i++) line((t) => [t, i / rows]);
   return d;
 }

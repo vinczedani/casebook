@@ -8,11 +8,11 @@ let full = null; // sharper copy, used only for the board picture
 const handlers = {
   load({ small, large }) { ctx = prepare(small); full = large; return true; },
   find() { return findGrids(ctx); },
-  snap({ p, N }) { return snap(ctx, p, N); },
-  read({ p, N }) { return readPlan(ctx.img, p, N); },
-  board({ p, size, margin }) {
+  snap(grid) { return snap(ctx, grid); },
+  read(grid) { return readPlan(ctx.img, grid); },
+  board({ p, width, height, marginX, marginY }) {
     const k = full.width / ctx.img.width;
-    return rectify(full, p.map((v, i) => (i < 12 ? v * k : v)), size, margin);
+    return rectify(full, p.map((v, i) => (i < 12 ? v * k : v)), width, height, marginX, marginY);
   },
 };
 

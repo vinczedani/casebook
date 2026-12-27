@@ -1,4 +1,4 @@
-import { test, expect, NO_PLAN, SCENE, SOLUTION } from './app.mjs';
+import { test, expect, NO_PLAN, SCENE, SOLUTION, TALL_SIDEWAYS } from './app.mjs';
 
 test('a page without a readable plan asks for help', async ({ page, app }) => {
   await app.start();
@@ -12,7 +12,7 @@ test('a page without a readable plan asks for help', async ({ page, app }) => {
   await expect(hatched).toHaveCount(1);
   await app.button('Corners').click();
   await expect(page.getByRole('heading', { name: 'Line up the grid' })).toBeVisible();
-  await expect(page.getByText('6 × 6')).toBeVisible();
+  await expect(page.locator('.steppers')).toContainText(/−6\+.*−6\+/);
   await app.button('Cancel').click();
   await expect(hatched).toHaveCount(1);
 
@@ -33,10 +33,24 @@ test('corners can be dragged, resized and rotated', async ({ page, app }) => {
   await page.mouse.move(at[0] + 6, at[1] + 6, { steps: 3 });
   await page.mouse.up();
   await expect.poll(async () => { const k = await app.button('Corner 1').boundingBox(); return Math.hypot(k.x - knob.x, k.y - knob.y); }).toBeLessThan(3);
-  await app.button('More squares').click();
-  await expect(page.getByText('7 × 7')).toBeVisible();
+  await app.button('More columns').click();
+  await app.button('Fewer rows').click();
+  await expect(page.locator('.steppers')).toContainText(/−7\+.*−5\+/);
   await app.button('Rotate').click();
   await expect(page.getByRole('heading', { name: /Check the scene|Line up the grid/ })).toBeVisible({ timeout: 15_000 });
+});
+
+test('a longer scene in a sideways photo is turned upright and playable', async ({ page, app }) => {
+  await app.start();
+  await app.scan(TALL_SIDEWAYS);
+  await app.button('Got it').click({ timeout: 20_000 });
+  await app.settled();
+  await expect(page.locator('.tray .chip')).toHaveCount(5);
+  await app.tap(34 - 4, 5); // bottom left, only on the board when it stands upright
+  await app.who('B').click();
+  await app.sees('B');
+  await app.home();
+  await expect(page.getByText('5 × 7 · In progress')).toBeVisible();
 });
 
 test('Fix the scene changes the board and keeps the marks', async ({ page, app }) => {

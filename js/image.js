@@ -65,18 +65,18 @@ export function makeWarp(p) {
   };
 }
 
-export function rectify(img, p, size, margin = 0) {
+// Straightens the region `p` into a picture. Margins are shares of the region.
+export function rectify(img, p, width, height, marginX = 0, marginY = marginX) {
   const { data, width: w, height: h } = img;
   const warp = makeWarp(p);
-  const out = new Uint8ClampedArray(size * size * 4);
+  const out = new Uint8ClampedArray(width * height * 4);
   const pt = [0, 0];
-  const span = 1 + 2 * margin;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      warp(((x + 0.5) / size) * span - margin, ((y + 0.5) / size) * span - margin, pt);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      warp(((x + 0.5) / width) * (1 + 2 * marginX) - marginX, ((y + 0.5) / height) * (1 + 2 * marginY) - marginY, pt);
       const fx = clamp(pt[0], 0, w - 1.001), fy = clamp(pt[1], 0, h - 1.001);
       const x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0;
-      const i = (y0 * w + x0) * 4, o = (y * size + x) * 4;
+      const i = (y0 * w + x0) * 4, o = (y * width + x) * 4;
       const r = Math.min(4, w * 4);
       for (let c = 0; c < 3; c++) {
         out[o + c] =
@@ -86,5 +86,5 @@ export function rectify(img, p, size, margin = 0) {
       out[o + 3] = 255;
     }
   }
-  return { data: out, width: size, height: size };
+  return { data: out, width, height };
 }

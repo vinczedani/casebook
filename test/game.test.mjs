@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, defaultPeople, newCase, stopwatch, withScene } from '../js/game.js';
+import { createGame, defaultPeople, newCase, stopwatch, upgrade, withScene } from '../js/game.js';
 import { emptyPlan, MAX_N, MIN_N } from '../js/rules.js';
-import { CASE } from './page.mjs';
+import { CASE, TALL } from './page.mjs';
 
 const start = () => {
-  const c = newCase({ N: 6, plan: structuredClone(CASE), board: null }, 'Test', 1000);
+  const c = newCase({ plan: structuredClone(CASE), board: null }, 'Test', 1000);
   let calls = 0;
   const game = createGame(c, () => calls++);
   return { c, game, changes: () => calls };
@@ -17,6 +17,18 @@ test('there is one person per row, with one victim', () => {
     assert.equal(new Set(people.map((p) => p.letter)).size, N);
     assert.deepEqual(people.filter((p) => p.victim).map((p) => p.letter), ['V']);
   }
+});
+
+test('a longer scene has as many people as its shorter side', () => {
+  assert.equal(newCase({ plan: TALL, board: null }, '').people.length, 5);
+});
+
+test('cases saved when every board was square still open', () => {
+  const { cols, rows, ...plan } = structuredClone(CASE), p = [1, 2];
+  const old = { id: 'x', N: 6, plan: { N: 6, ...plan }, grids: { scene: { N: 6, p }, plan: null } };
+  assert.deepEqual(upgrade(old), { id: 'x', plan: CASE, grids: { scene: { cols: 6, rows: 6, p }, plan: null } });
+  const { c } = start();
+  assert.deepEqual(upgrade(c), c);
 });
 
 test('placing moves, replaces and lifts people', () => {
@@ -130,10 +142,10 @@ test('correcting the scene keeps marks, except on squares now blocked', () => {
   game.toggleCross(4);
   const plan = structuredClone(CASE);
   plan.blocked[0] = plan.blocked[3] = true;
-  const fixed = withScene(c, { N: 6, plan, board: null }, 2000);
+  const fixed = withScene(c, { plan, board: null }, 2000);
   assert.deepEqual(fixed.marks, { placed: { p1: 9 }, notes: {}, x: { 4: 1 } });
   assert.deepEqual([fixed.id, fixed.title, fixed.updated], [c.id, 'Test', 2000]);
-  const bigger = withScene(c, { N: 7, plan: emptyPlan(7), board: null });
+  const bigger = withScene(c, { plan: emptyPlan({ cols: 7, rows: 7 }), board: null });
   assert.equal(bigger.people.length, 7);
   assert.deepEqual([bigger.marks.placed, bigger.undo, bigger.id], [{}, [], c.id]);
 });

@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 import { h, icon, buzz, segment } from './ui.js';
 import { gestures } from './gestures.js';
 import { sealOutline, toggleSquare, toggleWall } from './rules.js';
-import { boardSVG, cellAt, planSVG, toCell } from './board.js';
+import { boardSVG, cellAt, planSVG, shape, toCell } from './board.js';
 
 // Changes `plan` in place. Resolves with {title}, 'corners', or null when
 // cancelled. `fixing`: an existing case, which already has its name.
@@ -12,17 +12,17 @@ export function reviewPlan(root, { plan, board }, { fixing, note, corners }) {
     let tool = 'blocked';
     const over = h('div', { class: 'over' });
     const inner = h('div', { class: 'board-inner' }, board, over);
-    const frame = h('div', { class: 'board-frame' }, inner);
+    const frame = h('div', { class: 'board-frame', style: shape(plan) }, inner);
     const tabs = h('div', {});
     const render = () => {
-      over.innerHTML = boardSVG(plan.N, planSVG(plan, { review: true }));
+      over.innerHTML = boardSVG(plan, planSVG(plan, { review: true }));
       tabs.replaceChildren(segment([['blocked', t('Blocked')], ['seat', t('Seat')], ['wall', t('Wall')], ['out', t('Outside')]], tool, (k) => { tool = k; render(); }, 'four'));
     };
     const touch = gestures(frame, inner, {
       onTap: (fx, fy) => {
-        const i = cellAt(plan.N, fx, fy);
+        const i = cellAt(plan, fx, fy);
         if (i < 0) return;
-        if (tool === 'wall') toggleWall(plan, ...toCell(plan.N, fx, fy)); else toggleSquare(plan, tool, i);
+        if (tool === 'wall') toggleWall(plan, ...toCell(plan, fx, fy)); else toggleSquare(plan, tool, i);
         buzz(8);
         render();
       },

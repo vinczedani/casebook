@@ -3,7 +3,7 @@
 import { t } from './i18n.js';
 import { h, svg, toast, complain, draw, decode, toBlob, buzz, reducedMotion } from './ui.js';
 import { capture } from './camera.js';
-import { startReader, trusted, gridPath, squareGrid } from './reader.js';
+import { startReader, trusted, turnsNeeded, gridPath, straightGrid } from './reader.js';
 import { alignCorners } from './corners.js';
 import { reviewPlan } from './review.js';
 import { newCase, withScene } from './game.js';
@@ -31,7 +31,10 @@ async function scan(root, reader) {
     },
   });
   if (!shot) return null;
-  const page = await analyse(root, reader, shot, 0);
+  let page = await analyse(root, reader, shot, 0);
+  // Held sideways, the phone cannot tell which way is up. The page can.
+  const turns = turnsNeeded(page.grids);
+  if (turns) page = await analyse(root, reader, shot, turns);
   if (trusted(page.grids)) {
     const reading = await reader.read(page.grids);
     return { c: newCase(await toScene(page, reading), ''), from: page.from };
@@ -55,7 +58,7 @@ async function fix(root, reader, c) {
 // page = {source, turns, canvas, grids}; grid coordinates refer to `canvas`.
 // `file` is the picture as already saved: reused, so it never loses quality.
 async function toScene(page, { plan, board, file }) {
-  const scene = { N: plan.N, plan, board: file || await toBlob(board) };
+  const scene = { plan, board: file || await toBlob(board) };
   if (!page) return scene;
   return { ...scene, grids: page.grids, photo: page.file || await toBlob(draw(page.source, 2400, page.turns), 0.8) };
 }
@@ -74,11 +77,11 @@ async function analyse(root, reader, source, turns) {
   const page = { source, turns, canvas, grids, found: !!grids.scene };
   if (!page.found) {
     toast(t('No grid found. Drag the corners onto the scene.'));
-    page.grids = { scene: squareGrid(canvas.width * 0.15, canvas.height * 0.2, canvas.width * 0.7, 6), plan: null };
+    page.grids = { scene: straightGrid(canvas.width * 0.15, canvas.height * 0.2, canvas.width * 0.7, { cols: 6, rows: 6 }), plan: null };
     return page;
   }
   for (const g of [grids.scene, grids.plan]) if (g) lines.append(svg('path', { d: gridPath(g), pathLength: 1, class: 'trace' }));
-  status.textContent = t('Found a {n} × {n} scene', { n: grids.scene.N });
+  status.textContent = t('Found a {cols} × {rows} scene', grids.scene);
   buzz(15);
   await wait(900);
   const box = stage.getBoundingClientRect(), { p } = grids.scene, k = box.width / canvas.width;

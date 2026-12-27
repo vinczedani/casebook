@@ -1,35 +1,35 @@
 // Draws a case as SVG. Units: one square = 100.
-import { computeRooms } from './rules.js';
+import { computeRooms, hi, vi } from './rules.js';
 
 export const MARGIN = 0.3; // of a square, kept around the scene: art pokes out
 
 const TINTS = ['#f4ead2', '#dfe8ee', '#e9dff0', '#e0ecd9', '#f3dcd5', '#d9e9e6', '#efe6c4', '#e3e0f0', '#eedfe6', '#dde6d0'];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function viewBox(N) {
-  const m = MARGIN * 100;
-  return `${-m} ${-m} ${N * 100 + 2 * m} ${N * 100 + 2 * m}`;
-}
+// Size of the board picture, in squares.
+export const span = ({ cols, rows }) => [cols + 2 * MARGIN, rows + 2 * MARGIN];
+// For the CSS that keeps the picture in shape.
+export const shape = (plan) => `--shape:${span(plan).join('/')}`;
 
 // Fractions of the board picture -> square coordinates (may be out of range).
-export function toCell(N, fx, fy) {
-  const span = N + 2 * MARGIN;
-  return [fx * span - MARGIN, fy * span - MARGIN];
+export function toCell(plan, fx, fy) {
+  const [w, h] = span(plan);
+  return [fx * w - MARGIN, fy * h - MARGIN];
 }
 
 // The square under a point of the board picture, or -1.
-export function cellAt(N, fx, fy) {
-  const [x, y] = toCell(N, fx, fy).map(Math.floor);
-  return x < 0 || y < 0 || x >= N || y >= N ? -1 : y * N + x;
+export function cellAt(plan, fx, fy) {
+  const [x, y] = toCell(plan, fx, fy).map(Math.floor);
+  return x < 0 || y < 0 || x >= plan.cols || y >= plan.rows ? -1 : y * plan.cols + x;
 }
 
 // review: over the photo, for checking what was read, so no colours of its own.
 export function planSVG(plan, { review = false } = {}) {
-  const { N, out, blocked, seat, wallV, wallH } = plan;
-  const room = computeRooms(N, out, wallV, wallH);
+  const { cols, rows, out, blocked, seat, wallV, wallH } = plan;
+  const room = computeRooms(plan);
   let s = '';
-  for (let i = 0; i < N * N; i++) {
-    const x = (i % N) * 100, y = ((i / N) | 0) * 100;
+  for (let i = 0; i < cols * rows; i++) {
+    const x = (i % cols) * 100, y = ((i / cols) | 0) * 100;
     if (out[i]) {
       if (review) s += `<rect x="${x}" y="${y}" width="100" height="100" fill="#f2ecf4" fill-opacity=".82"/>`;
       continue;
@@ -39,19 +39,19 @@ export function planSVG(plan, { review = false } = {}) {
     if (seat[i]) s += `<rect x="${x + 10}" y="${y + 10}" width="80" height="80" rx="22" fill="none" stroke="${review ? '#0b7a75' : '#8a7f92'}" stroke-width="${review ? 6 : 4}"/>`;
   }
   let d = '';
-  for (let r = 0; r < N; r++) for (let c = 0; c <= N; c++) if (wallV[r * (N + 1) + c]) d += `M${c * 100} ${r * 100}v100`;
-  for (let r = 0; r <= N; r++) for (let c = 0; c < N; c++) if (wallH[r * N + c]) d += `M${c * 100} ${r * 100}h100`;
+  for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) if (wallV[vi(cols, r, c)]) d += `M${c * 100} ${r * 100}v100`;
+  for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) if (wallH[hi(cols, r, c)]) d += `M${c * 100} ${r * 100}h100`;
   return s + `<path d="${d}" fill="none" stroke="${review ? '#c0392b' : '#2a2230'}" stroke-width="${review ? 9 : 8}" stroke-linecap="square"/>`;
 }
 
 const defs = `<defs><pattern id="hatch" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="16" height="16" fill="#6d6276" fill-opacity=".38"/><rect width="6" height="16" fill="#2a2230" fill-opacity=".34"/></pattern></defs>`;
 
 export function marksSVG(plan, marks, info, { people, selected, dim, nudge, before }) {
-  const { N, out, blocked } = plan;
-  const xy = (i) => [(i % N) * 100, ((i / N) | 0) * 100];
+  const { cols, rows, out, blocked } = plan;
+  const xy = (i) => [(i % cols) * 100, ((i / cols) | 0) * 100];
   let s = '';
   const occupied = new Set(Object.values(marks.placed));
-  for (let i = 0; i < N * N; i++) {
+  for (let i = 0; i < cols * rows; i++) {
     if (out[i] || occupied.has(i)) continue;
     const [x, y] = xy(i);
     if (dim && !blocked[i] && !info.free[i] && !marks.x[i]) s += `<rect x="${x}" y="${y}" width="100" height="100" fill="#1d1722" fill-opacity=".5"/>`;
@@ -62,7 +62,7 @@ export function marksSVG(plan, marks, info, { people, selected, dim, nudge, befo
   }
   if (nudge) for (const i of info.last) { const [x, y] = xy(i); s += `<rect class="nudge" x="${x + 5}" y="${y + 5}" width="90" height="90" rx="10" fill="none" stroke="#12a150" stroke-width="9"/>`; }
   for (const cells of info.dead) {
-    const [x, y] = xy(cells[0]), [x2, y2] = xy(cells[N - 1]);
+    const [x, y] = xy(cells[0]), [x2, y2] = xy(cells.at(-1));
     s += `<rect x="${x + 3}" y="${y + 3}" width="${x2 - x + 94}" height="${y2 - y + 94}" rx="8" fill="none" stroke="#c0392b" stroke-width="7" stroke-dasharray="20 14"/>`;
   }
   for (const [cell, ids] of Object.entries(marks.notes)) {
@@ -87,4 +87,7 @@ export function marksSVG(plan, marks, info, { people, selected, dim, nudge, befo
   return s;
 }
 
-export const boardSVG = (N, content) => `<svg viewBox="${viewBox(N)}">${defs}${content}</svg>`;
+export function boardSVG(plan, content) {
+  const m = MARGIN * 100, [w, h] = span(plan);
+  return `<svg viewBox="${-m} ${-m} ${w * 100} ${h * 100}">${defs}${content}</svg>`;
+}

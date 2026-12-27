@@ -1,6 +1,6 @@
 // Finds the two grids on a book page: the illustrated scene and the small plan.
 import { boxBlur, makeWarp, toGray } from './image.js';
-import { MIN_N, MAX_N } from './rules.js';
+import { MIN_N, MAX_N, sameSize } from './rules.js';
 
 // Response to dark strokes, 0..1. dx/dy is the direction *across* the stroke.
 function ridge(g, mean, w, h, dx, dy) {
@@ -95,7 +95,7 @@ function fitQuad({ px, x0, x1, y0, y1 }, w) {
   return [...meet(L, T), ...meet(R, T), ...meet(R, B), ...meet(L, B)];
 }
 
-function gridScore(p, N, maps, inkOnly) {
+function gridScore(p, { cols, rows }, maps, inkOnly) {
   const { rv, rh, w, h } = maps;
   const warp = makeWarp(p);
   const pt = [0, 0];
@@ -104,33 +104,35 @@ function gridScore(p, N, maps, inkOnly) {
     const x = (pt[0] + 0.5) | 0, y = (pt[1] + 0.5) | 0;
     return x < 0 || y < 0 || x >= w || y >= h ? 0 : m[y * w + x];
   };
-  const steps = N * 4;
   // Lines must be inked, and the space between them must not be. Checking both
   // halves and thirds rejects sizes that merely divide the real one (4 vs 12).
   let on = 0, half = 0, third = 0;
-  for (let i = 0; i <= N; i++) {
-    for (let k = 0; k < steps; k++) {
-      const t = (k + 0.5) / steps;
-      on += at(rv, i / N, t) + at(rh, t, i / N);
-      if (inkOnly || i === N) continue;
-      half += at(rv, (i + 0.5) / N, t) + at(rh, t, (i + 0.5) / N);
-      const q = (i + (k & 1 ? 1 / 3 : 2 / 3)) / N;
-      third += at(rv, q, t) + at(rh, t, q);
+  const lines = (n, steps, ink) => {
+    for (let i = 0; i <= n; i++) {
+      for (let k = 0; k < steps; k++) {
+        const t = (k + 0.5) / steps;
+        on += ink(i / n, t) / ((n + 1) * steps);
+        if (inkOnly || i === n) continue;
+        half += ink((i + 0.5) / n, t) / (n * steps);
+        third += ink((i + (k & 1 ? 1 / 3 : 2 / 3)) / n, t) / (n * steps);
+      }
     }
-  }
-  return on / (2 * (N + 1) * steps) - Math.max(half, third) / (2 * N * steps);
+  };
+  lines(cols, rows * 4, (u, t) => at(rv, u, t));
+  lines(rows, cols * 4, (v, t) => at(rh, t, v));
+  return (on - Math.max(half, third)) / 2;
 }
 
-function polish(p, N, maps, steps, inkOnly) {
+function polish(p, size, maps, steps, inkOnly) {
   p = p.slice();
-  let best = gridScore(p, N, maps, inkOnly);
+  let best = gridScore(p, size, maps, inkOnly);
   for (const s of steps) {
     for (let round = 0; round < 6; round++) {
       let moved = false;
       const attempt = (idx, d) => {
         const q = p.slice();
         for (const i of idx) q[i] += d;
-        const sc = gridScore(q, N, maps, inkOnly);
+        const sc = gridScore(q, size, maps, inkOnly);
         if (sc > best + 1e-6) { best = sc; p = q; moved = true; return true; }
         return false;
       };
@@ -141,7 +143,7 @@ function polish(p, N, maps, steps, inkOnly) {
       if (!moved) break;
     }
   }
-  return { p, score: best, N };
+  return { p, score: best, cols: size.cols, rows: size.rows };
 }
 
 function buildMaps(gray, w, h) {
@@ -151,36 +153,55 @@ function buildMaps(gray, w, h) {
   return { mean, coarse: level(4), mid: level(2), fine: level(1) };
 }
 
-function fitGrid(quad, maps, onlyN) {
+// Sizes a quad could have. Squares are square, so its shape gives the rows for
+// each number of columns, give or take the angle of the photo.
+function sizesFor(p) {
+  const side = (a, b) => Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1]);
+  const tall = (side(0, 6) + side(2, 4)) / (side(0, 2) + side(6, 4));
+  const sizes = [];
+  for (let cols = MIN_N; cols <= MAX_N; cols++) {
+    const near = new Set([Math.round(cols * tall)]);
+    if (tall > 0.8 && tall < 1.25) near.add(cols); // by far the most common
+    if (tall < 0.9 || tall > 1.11) near.add(Math.floor(cols * tall)).add(Math.ceil(cols * tall));
+    for (const rows of near) if (rows >= MIN_N && rows <= MAX_N) sizes.push({ cols, rows });
+  }
+  return sizes;
+}
+
+function fitGrid(quad, maps, only) {
   const start = quad.length > 8 ? quad : [...quad, 0, 0, 0, 0, 0, 0];
-  const tries = [];
-  for (let N = onlyN || MIN_N; N <= (onlyN || MAX_N); N++) tries.push(polish(start, N, maps.coarse, [6, 3]));
+  const tries = (only ? [only] : sizesFor(start)).map((size) => polish(start, size, maps.coarse, [6, 3]));
   tries.sort((a, b) => b.score - a.score);
-  const finals = tries.slice(0, 3).map((t) => finish(t.p, t.N, maps));
+  const finals = tries.slice(0, 3).map((t) => finish(t.p, t, maps));
   finals.sort((a, b) => b.score - a.score);
   return finals[0];
 }
 
-// N is settled here, so only chase the ink: smoother and more precise.
-function finish(p, N, maps) {
-  p = polish(p, N, maps.mid, [4, 2, 1], true).p;
-  p = polish(p, N, maps.fine, [3, 1.5, 0.7, 0.35], true).p;
-  return { p, N, score: gridScore(p, N, maps.fine) };
+// The size is settled here, so only chase the ink: smoother and more precise.
+function finish(p, { cols, rows }, maps) {
+  const size = { cols, rows };
+  p = polish(p, size, maps.mid, [4, 2, 1], true).p;
+  p = polish(p, size, maps.fine, [3, 1.5, 0.7, 0.35], true).p;
+  return { p, ...size, score: gridScore(p, size, maps.fine) };
 }
 
 // A shaded first row or column can be missed, so also offer the grid one
-// square larger, growing towards each corner.
+// square larger on any side or corner.
 function grow(f, maps) {
-  const res = [];
-  if (f.N >= MAX_N) return res;
-  const warp = makeWarp(f.p), k = 1 / f.N;
-  for (const [l, t] of [[1, 1], [0, 1], [1, 0], [0, 0]]) {
-    const u0 = l ? -k : 0, u1 = l ? 1 : 1 + k, v0 = t ? -k : 0, v1 = t ? 1 : 1 + k;
+  const warp = makeWarp(f.p), ku = 1 / f.cols, kv = 1 / f.rows;
+  const larger = [];
+  for (const [left, right, top, bottom] of [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [1, 0, 1, 0], [0, 1, 1, 0], [1, 0, 0, 1], [0, 1, 0, 1]]) {
+    const size = { cols: f.cols + left + right, rows: f.rows + top + bottom };
+    if (Math.max(size.cols, size.rows) > MAX_N) continue;
+    const u0 = -ku * left, u1 = 1 + ku * right, v0 = -kv * top, v1 = 1 + kv * bottom;
     const q = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].flatMap(([u, v]) => warp(u, v, [0, 0]));
-    const g = finish(polish([...q, 0, 0, 0, 0, 0, 0], f.N + 1, maps.coarse, [6, 3]).p, f.N + 1, maps);
-    if (g.score > f.score * 0.9) res.push(g);
+    const p = [...q, 0, 0, 0, 0, 0, 0];
+    larger.push({ p, size, score: gridScore(p, size, maps.coarse) });
   }
-  return res.sort((a, b) => b.score - a.score).slice(0, 1);
+  const byScore = (a, b) => b.score - a.score;
+  const [best] = larger.sort(byScore).slice(0, 2).map(({ p, size }) => polish(p, size, maps.coarse, [6, 3])).sort(byScore);
+  const g = best && finish(best.p, best, maps);
+  return g && g.score > f.score * 0.9 ? [g] : [];
 }
 
 const area = (p) => Math.abs((p[4] - p[0]) * (p[7] - p[3]) - (p[6] - p[2]) * (p[5] - p[1])) / 2;
@@ -197,7 +218,7 @@ export function findGrids(ctx) {
   for (const t of [0.05, 0.09, 0.16, 0.3]) {
     const mask = new Uint8Array(w * h);
     for (let i = 0; i < mask.length; i++) mask[i] = gray[i] < maps.mean[i] * (1 - t) ? 1 : 0;
-    for (const c of components(mask, w, h, w * 0.2)) {
+    for (const c of components(mask, w, h, Math.min(w, h) * 0.2)) {
       const quad = fitQuad(c, w);
       if (!quad) continue;
       if (cands.some((o) => o.every((v, i) => Math.abs(v - quad[i]) < 5))) continue;
@@ -211,18 +232,19 @@ export function findGrids(ctx) {
     return Math.hypot(u - x, v - y) > Math.sqrt(Math.max(area(a.p), area(b.p))) / 2;
   };
   for (const f of fits.flatMap((f) => [f, ...grow(f, maps)])) {
-    if (!distinct.some((d) => d.N === f.N && !apart(d, f) && Math.abs(Math.log(area(d.p) / area(f.p))) < 0.3)) distinct.push(f);
+    if (!distinct.some((d) => sameSize(d, f) && !apart(d, f) && Math.abs(Math.log(area(d.p) / area(f.p))) < 0.3)) distinct.push(f);
   }
-  // Scene and plan share the same size: prefer a pair that agrees on it.
+  // Scene and plan share the same size: prefer a pair that agrees on it, and
+  // a square one, as nearly all are.
   let best = null;
   for (const a of distinct) for (const b of distinct) {
     if (a === b || area(a.p) < area(b.p) * 1.4 || !apart(a, b)) continue;
-    const sc = a.score + b.score + (a.N === b.N ? 0.5 : 0);
+    const sc = a.score + b.score + (sameSize(a, b) ? 0.5 : 0) + (a.cols === a.rows && sameSize(a, b) ? 0.15 : 0);
     if (!best || sc > best.sc) best = { sc, scene: a, plan: b };
   }
-  if (best && best.scene.N !== best.plan.N) {
+  if (best && !sameSize(best.scene, best.plan)) {
     const [keep, redo] = best.scene.score > best.plan.score ? ['scene', 'plan'] : ['plan', 'scene'];
-    best[redo] = fitGrid(best[redo].p, maps, best[keep].N);
+    best[redo] = fitGrid(best[redo].p, maps, best[keep]);
   }
   if (best) return { scene: best.scene, plan: best.plan };
   // Alone, trust the clearest grid: the page outline is bigger but fits badly.
@@ -231,8 +253,8 @@ export function findGrids(ctx) {
 }
 
 // Re-fit after the player dragged the corners or changed the size.
-export function snap(ctx, p, N) {
+export function snap(ctx, { p, cols, rows }) {
   const { maps } = ctx;
-  const a = polish(p.length > 8 ? p : [...p, 0, 0, 0, 0, 0, 0], N, maps.coarse, [6, 3]);
-  return finish(a.p, N, maps);
+  const a = polish(p.length > 8 ? p : [...p, 0, 0, 0, 0, 0, 0], { cols, rows }, maps.coarse, [6, 3]);
+  return finish(a.p, a, maps);
 }

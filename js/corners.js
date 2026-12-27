@@ -1,7 +1,7 @@
 // Line the grids up with the photo by hand.
 import { t } from './i18n.js';
 import { h, svg, icon, segment } from './ui.js';
-import { gridPath, squareGrid } from './reader.js';
+import { gridPath, straightGrid } from './reader.js';
 import { MIN_N, MAX_N } from './rules.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -15,7 +15,13 @@ export function alignCorners(root, reader, canvas, start) {
     const loupe = h('canvas', { class: 'loupe', width: 220, height: 220 });
     const knobs = [0, 1, 2, 3].map((i) => h('button', { class: 'knob', 'aria-label': t('Corner {n}', { n: i + 1 }), 'data-i': String(i) }));
     const stage = h('div', { class: 'scan-photo', style: `aspect-ratio:${canvas.width}/${canvas.height}` }, canvas, lines, ...knobs, loupe);
-    const size = h('output', {});
+    const stepper = (key, fewer, more) => {
+      const count = h('output', {});
+      return { key, count, el: h('div', { class: 'stepper' },
+        h('button', { 'aria-label': fewer, onclick: () => resize(key, -1) }, '−'), count,
+        h('button', { 'aria-label': more, onclick: () => resize(key, 1) }, '+')) };
+    };
+    const steppers = [stepper('cols', t('Fewer columns'), t('More columns')), stepper('rows', t('Fewer rows'), t('More rows'))];
     const tabs = h('div', {});
 
     const render = () => {
@@ -25,9 +31,9 @@ export function alignCorners(root, reader, canvas, start) {
         k.style.left = (p[i * 2] / canvas.width) * 100 + '%';
         k.style.top = (p[i * 2 + 1] / canvas.height) * 100 + '%';
       });
-      size.textContent = `${grids.scene.N} × ${grids.scene.N}`;
+      steppers.forEach(({ key, count }) => { count.textContent = grids.scene[key]; });
       tabs.replaceChildren(segment([['scene', t('Scene')], ['plan', grids.plan ? t('Small plan') : t('Add small plan')]], active, (k) => {
-        if (k === 'plan') grids.plan ||= squareGrid(canvas.width * 0.12, canvas.height * 0.6, canvas.width * 0.36, grids.scene.N);
+        if (k === 'plan') grids.plan ||= straightGrid(canvas.width * 0.12, canvas.height * 0.6, canvas.width * 0.36, grids.scene);
         active = k;
         render();
       }));
@@ -42,9 +48,9 @@ export function alignCorners(root, reader, canvas, start) {
       const moved = Math.max(...to.p.slice(0, 8).map((v, i) => Math.abs(v - from.p[i])));
       if (to.score > 0.25 && moved < canvas.width * 0.05) { grids[which] = to; render(); }
     };
-    const resize = (by) => {
-      const N = Math.min(MAX_N, Math.max(MIN_N, grids.scene.N + by));
-      for (const k of ['scene', 'plan']) if (grids[k]) grids[k] = { ...grids[k], N };
+    const resize = (key, by) => {
+      const n = Math.min(MAX_N, Math.max(MIN_N, grids.scene[key] + by));
+      for (const k of ['scene', 'plan']) if (grids[k]) grids[k] = { ...grids[k], [key]: n };
       render();
     };
 
@@ -80,9 +86,7 @@ export function alignCorners(root, reader, canvas, start) {
         h('button', { class: 'txt', onclick: () => done('rotate') }, t('Rotate'))),
       tabs, stage,
       h('footer', { class: 'dock' },
-        h('div', { class: 'stepper' },
-          h('button', { 'aria-label': t('Fewer squares'), onclick: () => resize(-1) }, '−'), size,
-          h('button', { 'aria-label': t('More squares'), onclick: () => resize(1) }, '+')),
+        h('div', { class: 'steppers' }, steppers[0].el, h('span', { 'aria-hidden': 'true' }, '×'), steppers[1].el),
         h('button', { class: 'btn primary', onclick: () => done({ ...grids }) }, t('Continue')))));
     render();
   });

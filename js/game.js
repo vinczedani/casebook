@@ -1,29 +1,37 @@
 // One case: what is saved, and every move the player can make. No DOM here.
+import { headcount, sameSize } from './rules.js';
 
 const UNDO_LIMIT = 300;
 const COLORS = ['#c0392b', '#1f7a8c', '#b8650a', '#5b4bb5', '#2e7d46', '#a83279', '#3a5a9b', '#7a5c1e', '#0b7a75', '#8e3b46', '#5d6d1e', '#7b3fa0', '#a0522d'];
 
 // The book names suspects alphabetically and gives the victim a V.
-export function defaultPeople(N) {
+export function defaultPeople(count) {
   const letters = 'ABCDEFGHIJKLMNOPQRSTU';
-  return Array.from({ length: N }, (_, i) =>
-    i === N - 1
+  return Array.from({ length: count }, (_, i) =>
+    i === count - 1
       ? { id: 'p' + i, letter: 'V', name: '', victim: true, color: '#1d1722' }
       : { id: 'p' + i, letter: letters[i], name: '', victim: false, color: COLORS[i % COLORS.length] });
 }
 
 export const emptyMarks = () => ({ placed: {}, notes: {}, x: {} });
-const freshStart = (N) => ({ people: defaultPeople(N), marks: emptyMarks(), undo: [], redo: [], trial: null, solved: null });
+const freshStart = (plan) => ({ people: defaultPeople(headcount(plan)), marks: emptyMarks(), undo: [], redo: [], trial: null, solved: null });
 
-// scene = { N, plan, board, photo?, grids? }
+// scene = { plan, board, photo?, grids? }
 export function newCase(scene, title, now = Date.now()) {
-  return { id: crypto.randomUUID(), title, clues: [], elapsed: 0, created: now, updated: now, ...freshStart(scene.N), ...scene };
+  return { id: crypto.randomUUID(), title, clues: [], elapsed: 0, created: now, updated: now, ...freshStart(scene.plan), ...scene };
+}
+
+// Boards used to be square, with one size N. Cases saved then still open.
+export function upgrade({ N, ...c }) {
+  if (N === undefined) return c;
+  const sized = (o) => { if (!o) return o; const { N: n, ...rest } = o; return { cols: n, rows: n, ...rest }; };
+  return { ...c, plan: sized(c.plan), ...(c.grids && { grids: { scene: sized(c.grids.scene), plan: sized(c.grids.plan) } }) };
 }
 
 // Swap in a corrected scene. Marks only make sense on a board of the same
 // size, and nobody stays on a square that turned out to be blocked.
 export function withScene(c, scene, now = Date.now()) {
-  if (c.N !== scene.N) return { ...c, ...freshStart(scene.N), ...scene, updated: now };
+  if (!sameSize(c.plan, scene.plan)) return { ...c, ...freshStart(scene.plan), ...scene, updated: now };
   const ok = (i) => !scene.plan.out[i] && !scene.plan.blocked[i];
   const keep = (o, at) => Object.fromEntries(Object.entries(o).filter(([k, v]) => ok(at(k, v))));
   const marks = { placed: keep(c.marks.placed, (_, i) => i), notes: keep(c.marks.notes, (i) => i), x: keep(c.marks.x, (i) => i) };

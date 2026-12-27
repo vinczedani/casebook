@@ -7,10 +7,10 @@ const M = 12; // margin
 
 // Seats: a rounded outline inset from the cell edge. Expect it at the same
 // inset on at least three of the four sides.
-function findSeats(g, size, N) {
-  const at = (x, y) => g[y * size + x];
+function findSeats(g, width, { cols, rows }) {
+  const at = (x, y) => g[y * width + x];
   const seat = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const mx = M + c * C + C / 2, my = M + r * C + C / 2;
     const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => {
       // Average along the side first: the stroke survives, paper noise does not.
@@ -33,11 +33,11 @@ function findSeats(g, size, N) {
   return seat.map((s) => s > 0.04);
 }
 
-function readEdges(img, p, N) {
-  const size = N * C + 2 * M;
-  const flat = rectify(img, p, size, M / (N * C));
+function readEdges(img, grid) {
+  const { p, cols, rows } = grid, width = cols * C + 2 * M, height = rows * C + 2 * M;
+  const flat = rectify(img, p, width, height, M / (cols * C), M / (rows * C));
   const g = toGray(flat);
-  const at = (x, y) => g[clamp(y, 0, size - 1) * size + clamp(x, 0, size - 1)];
+  const at = (x, y) => g[clamp(y, 0, height - 1) * width + clamp(x, 0, width - 1)];
   // Ink on one cell edge: contrast summed across the stroke ~ width x darkness.
   // Seats have an outline hugging the edge, but only along its middle; next to
   // one, measure near the edge's two ends instead.
@@ -60,44 +60,46 @@ function readEdges(img, p, N) {
     }
     return median(vals);
   };
-  const seat = findSeats(g, size, N);
-  const isSeat = (r, c) => r >= 0 && c >= 0 && r < N && c < N && seat[r * N + c];
+  const seat = findSeats(g, width, grid);
+  const isSeat = (r, c) => r >= 0 && c >= 0 && r < rows && c < cols && seat[r * cols + c];
   const v = [], hz = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c <= N; c++) v.push(ink(true, c, r, isSeat(r, c - 1) || isSeat(r, c)));
-  for (let r = 0; r <= N; r++) for (let c = 0; c < N; c++) hz.push(ink(false, r, c, isSeat(r - 1, c) || isSeat(r, c)));
-  return { v, h: hz, g, size, seat };
+  for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) v.push(ink(true, c, r, isSeat(r, c - 1) || isSeat(r, c)));
+  for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) hz.push(ink(false, r, c, isSeat(r - 1, c) || isSeat(r, c)));
+  return { v, h: hz, g, width, seat };
 }
 
-export function readPlan(img, p, N) {
-  const E = readEdges(img, p, N);
-  const { g, size } = E;
+export function readPlan(img, grid) {
+  const { cols, rows } = grid, E = readEdges(img, grid);
+  const { g, width } = E;
   const all = [...E.v, ...E.h];
 
   // Flood in from outside through edges with no ink at all.
   const floor = 0.3 * median(all.filter((x) => x > 0.05));
-  const out = new Array(N * N).fill(false);
+  const out = new Array(cols * rows).fill(false);
   const queue = [];
-  const mark = (r, c) => { const i = r * N + c; if (!out[i]) { out[i] = true; queue.push(i); } };
-  for (let k = 0; k < N; k++) {
-    if (E.v[vi(N, k, 0)] < floor) mark(k, 0);
-    if (E.v[vi(N, k, N)] < floor) mark(k, N - 1);
-    if (E.h[hi(N, 0, k)] < floor) mark(0, k);
-    if (E.h[hi(N, N, k)] < floor) mark(N - 1, k);
+  const mark = (r, c) => { const i = r * cols + c; if (!out[i]) { out[i] = true; queue.push(i); } };
+  for (let r = 0; r < rows; r++) {
+    if (E.v[vi(cols, r, 0)] < floor) mark(r, 0);
+    if (E.v[vi(cols, r, cols)] < floor) mark(r, cols - 1);
+  }
+  for (let c = 0; c < cols; c++) {
+    if (E.h[hi(cols, 0, c)] < floor) mark(0, c);
+    if (E.h[hi(cols, rows, c)] < floor) mark(rows - 1, c);
   }
   while (queue.length) {
-    const i = queue.pop(), r = (i / N) | 0, c = i % N;
-    if (c > 0 && E.v[vi(N, r, c)] < floor) mark(r, c - 1);
-    if (c < N - 1 && E.v[vi(N, r, c + 1)] < floor) mark(r, c + 1);
-    if (r > 0 && E.h[hi(N, r, c)] < floor) mark(r - 1, c);
-    if (r < N - 1 && E.h[hi(N, r + 1, c)] < floor) mark(r + 1, c);
+    const i = queue.pop(), r = (i / cols) | 0, c = i % cols;
+    if (c > 0 && E.v[vi(cols, r, c)] < floor) mark(r, c - 1);
+    if (c < cols - 1 && E.v[vi(cols, r, c + 1)] < floor) mark(r, c + 1);
+    if (r > 0 && E.h[hi(cols, r, c)] < floor) mark(r - 1, c);
+    if (r < rows - 1 && E.h[hi(cols, r + 1, c)] < floor) mark(r + 1, c);
   }
-  const isOut = (r, c) => r < 0 || c < 0 || r >= N || c >= N || out[r * N + c];
+  const isOut = (r, c) => r < 0 || c < 0 || r >= rows || c >= cols || out[r * cols + c];
 
   // The outline is always a wall, which tells us how heavy a wall looks here.
   const heavy = [], inner = [];
   const each = (fn) => {
-    for (let r = 0; r < N; r++) for (let c = 0; c <= N; c++) fn('v', vi(N, r, c), isOut(r, c - 1), isOut(r, c), r, c);
-    for (let r = 0; r <= N; r++) for (let c = 0; c < N; c++) fn('h', hi(N, r, c), isOut(r - 1, c), isOut(r, c), r, c);
+    for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) fn('v', vi(cols, r, c), isOut(r, c - 1), isOut(r, c), r, c);
+    for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) fn('h', hi(cols, r, c), isOut(r - 1, c), isOut(r, c), r, c);
   };
   each((k, i, a, b) => { if (a !== b) heavy.push(E[k][i]); else if (!a) inner.push(E[k][i]); });
   inner.sort((a, b) => a - b);
@@ -112,14 +114,14 @@ export function readPlan(img, p, N) {
   const wall = { v: E.v.map(() => false), h: E.h.map(() => false) };
   each((k, i, a, b) => { wall[k][i] = a !== b || (!a && E[k][i] > cut); });
 
-  const at = (x, y) => g[Math.round(y) * size + Math.round(x)];
+  const at = (x, y) => g[Math.round(y) * width + Math.round(x)];
   const seat = E.seat.map((x, i) => x && !out[i]);
 
   // Blocked squares are tinted. Compare brightness right across each shared
   // edge, so page shadows (which change slowly) cancel out.
   // Hard shadows do change within a square; follow the slope up to the edge.
   const strip = (r, c, side) => {
-    const [near, far] = seat[r * N + c] ? [14, 20] : [7, 13];
+    const [near, far] = seat[r * cols + c] ? [14, 20] : [7, 13];
     const level = (from) => {
       const v = [];
       for (let t = 10; t < C - 10; t++) for (let d = from - 1; d <= from + 1; d++) {
@@ -133,24 +135,24 @@ export function readPlan(img, p, N) {
     return n + slope * near * 0.8;
   };
   const pairs = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     if (isOut(r, c)) continue;
-    if (!isOut(r, c + 1)) pairs.push([r * N + c, r * N + c + 1, strip(r, c, 'r') - strip(r, c + 1, 'l'), wall.v[vi(N, r, c + 1)]]);
-    if (!isOut(r + 1, c)) pairs.push([r * N + c, r * N + c + N, strip(r, c, 'b') - strip(r + 1, c, 't'), wall.h[hi(N, r + 1, c)]]);
+    if (!isOut(r, c + 1)) pairs.push([r * cols + c, r * cols + c + 1, strip(r, c, 'r') - strip(r, c + 1, 'l'), wall.v[vi(cols, r, c + 1)]]);
+    if (!isOut(r + 1, c)) pairs.push([r * cols + c, r * cols + c + cols, strip(r, c, 'b') - strip(r + 1, c, 't'), wall.h[hi(cols, r + 1, c)]]);
   }
-  const blocked = labelShaded(N, out, seat, pairs);
-  const room = computeRooms(N, out, wall.v, wall.h);
+  const blocked = labelShaded(out, seat, pairs);
+  const room = computeRooms({ cols, rows, out, wallV: wall.v, wallH: wall.h });
   // Drop walls that do not separate anything (door marks, smudges).
   each((k, i, a, b, r, c) => {
     if (a || b || !wall[k][i]) return;
-    const x = k === 'v' ? r * N + c - 1 : (r - 1) * N + c;
-    if (room[x] === room[r * N + c]) wall[k][i] = false;
+    const x = k === 'v' ? r * cols + c - 1 : (r - 1) * cols + c;
+    if (room[x] === room[r * cols + c]) wall[k][i] = false;
   });
-  return { N, out, wallV: wall.v, wallH: wall.h, seat, blocked, room };
+  return { cols, rows, out, wallV: wall.v, wallH: wall.h, seat, blocked };
 }
 
-function labelShaded(N, out, seat, pairs) {
-  const n = N * N;
+function labelShaded(out, seat, pairs) {
+  const n = out.length;
   const adj = Array.from({ length: n }, () => []);
   for (const [a, b, d, w] of pairs) {
     const k = w ? 0.4 : 1;

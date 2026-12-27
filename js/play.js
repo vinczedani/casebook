@@ -4,7 +4,7 @@ import { h, icon, toast, sheet, confirmSheet, clock, buzz } from './ui.js';
 import { gestures } from './gestures.js';
 import { analyse, checkAccusation } from './rules.js';
 import { createGame, stopwatch } from './game.js';
-import { boardSVG, cellAt, planSVG, marksSVG, MARGIN } from './board.js';
+import { boardSVG, cellAt, planSVG, marksSVG, shape, span, MARGIN } from './board.js';
 import { badge, caption, editPeople, nameOf } from './people.js';
 import { openPicker } from './picker.js';
 import { cluePages } from './clues.js';
@@ -19,7 +19,7 @@ const VIEWS = () => ({ scene: t('Scene'), faded: t('Faded scene'), plan: t('Plan
 
 // Shows case `c` in `root`; calls exit() or exit('fix') once it is saved.
 export function play(root, c, exit) {
-  const { N, plan, people } = c;
+  const { plan, people } = c;
   let tool = 'place', selected = null, info = null, closePicker = () => {}, leaving = false;
   const game = createGame(c, () => { render(); save(); });
   const clues = cluePages(c, () => { render(); save(); });
@@ -45,13 +45,13 @@ export function play(root, c, exit) {
 
   // ----- touching the board -----
   const pick = (i) => {
-    const b = inner.getBoundingClientRect(), size = b.width / (N + 2 * MARGIN);
-    const spot = { x: b.left + ((i % N) + MARGIN) * size, y: b.top + (((i / N) | 0) + MARGIN) * size, size };
+    const b = inner.getBoundingClientRect(), size = b.width / span(plan)[0];
+    const spot = { x: b.left + ((i % plan.cols) + MARGIN) * size, y: b.top + (((i / plan.cols) | 0) + MARGIN) * size, size };
     closePicker();
     closePicker = openPicker(game, i, spot, tool === 'maybe');
   };
   const onTap = (fx, fy) => {
-    const i = cellAt(N, fx, fy), here = game.personAt(i);
+    const i = cellAt(plan, fx, fy), here = game.personAt(i);
     if (i < 0 || plan.out[i]) return;
     if (c.solved) { if (here) select(here.id); return; }
     if (tool === 'cross') { if (!here && game.usable(i)) game.toggleCross(i); return; }
@@ -64,14 +64,14 @@ export function play(root, c, exit) {
   };
   const onLong = (fx, fy) => {
     if (tool === 'cross') return false; // may still become a drag
-    const i = cellAt(N, fx, fy);
+    const i = cellAt(plan, fx, fy);
     if (!game.usable(i) || c.solved) return true;
     buzz(20);
     pick(i);
     return true;
   };
   const onPaint = (fx, fy, first) => {
-    const i = cellAt(N, fx, fy);
+    const i = cellAt(plan, fx, fy);
     if (first) {
       if (tool !== 'cross' || c.solved) return false;
       game.startStroke(i);
@@ -84,9 +84,9 @@ export function play(root, c, exit) {
   const boardURL = URL.createObjectURL(c.board);
   const markLayer = h('div', { class: 'over' });
   const planLayer = h('div', { class: 'over plan-layer' });
-  planLayer.innerHTML = boardSVG(N, planSVG(plan));
+  planLayer.innerHTML = boardSVG(plan, planSVG(plan));
   const inner = h('div', { class: 'board-inner' }, h('img', { alt: t('Crime scene'), src: boardURL, draggable: 'false' }), planLayer, markLayer);
-  const frame = h('div', { class: 'board-frame', role: 'application', 'aria-label': t('Crime scene board') }, inner);
+  const frame = h('div', { class: 'board-frame', style: shape(plan), role: 'application', 'aria-label': t('Crime scene board') }, inner);
   const touch = gestures(frame, inner, { onTap, onLong, onPaint, onPaintEnd: game.endStroke });
   const banner = h('div', { class: 'banner', role: 'status' });
   const tools = h('div', { class: 'tools' });
@@ -123,7 +123,7 @@ export function play(root, c, exit) {
   function drawBoard() {
     info = analyse(plan, c.marks);
     const before = c.trial && JSON.parse(c.trial);
-    markLayer.innerHTML = boardSVG(N, marksSVG(plan, c.marks, info, { people, selected, dim: settings.dim && !c.solved, nudge: settings.nudge && !c.solved, before }));
+    markLayer.innerHTML = boardSVG(plan, marksSVG(plan, c.marks, info, { people, selected, dim: settings.dim && !c.solved, nudge: settings.nudge && !c.solved, before }));
     // Pop only who just moved, not the whole board on every redraw.
     const { placed } = c.marks;
     for (const p of people) if (placed[p.id] !== undefined && placed[p.id] !== shown[p.id]) markLayer.querySelector(`[data-id="${p.id}"]`)?.classList.add('pop');
@@ -157,7 +157,7 @@ export function play(root, c, exit) {
     if (c.solved) return ['good', t('Case closed: {name}', { name: nameOf(game.person(c.solved.by)) }), [t('Reopen'), reopen]];
     if (c.trial) return ['guess', t('Trying a theory'), [t('Discard'), () => game.endTrial(false)], [t('Keep'), () => game.endTrial(true)]];
     if (info.clash.size) return ['bad', t('Two people share a row or column')];
-    if (Object.keys(c.marks.placed).length === N) return ['good', t('Everyone is placed'), [t('Name the murderer'), accuse]];
+    if (Object.keys(c.marks.placed).length === people.length) return ['good', t('Everyone is placed'), [t('Name the murderer'), accuse]];
     if (info.dead.length) return ['bad', t('A row or column has no squares left')];
     return null;
   }

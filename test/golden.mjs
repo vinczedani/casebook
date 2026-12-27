@@ -17,8 +17,8 @@ const file = root + 'test/golden.json';
 if (process.argv[2] === '--one') {
   const img = load(root + process.argv[3], +process.argv[4]);
   const g = findGrids(prepare(img));
-  const plan = g.plan ? ascii(readPlan(img, g.plan.p, g.plan.N)) : 'no plan';
-  process.stdout.write(JSON.stringify({ plan, sizes: [g.scene?.N, g.plan?.N] }));
+  const plan = g.plan ? ascii(readPlan(img, g.plan)) : 'no plan';
+  process.stdout.write(JSON.stringify({ plan, sizes: [g.scene, g.plan].map((x) => x && `${x.cols}x${x.rows}`) }));
 } else {
   const golden = existsSync(file) ? JSON.parse(readFileSync(file)) : {};
   const update = process.argv.includes('--update');

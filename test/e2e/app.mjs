@@ -1,9 +1,10 @@
 // What a player does, as steps the tests can share.
 import { test as base, expect } from '@playwright/test';
-import { CASE, SOLUTION, drawPage, png } from '../page.mjs';
+import { CASE, SOLUTION, TALL, drawPage, png, sideways } from '../page.mjs';
 
 export { expect, SOLUTION };
 export const SCENE = { name: 'page.png', mimeType: 'image/png', buffer: png(drawPage(CASE, { tilt: 0.03 })) };
+export const TALL_SIDEWAYS = { ...SCENE, buffer: png(sideways(drawPage(TALL, { tilt: 0.02 }))) };
 export const NO_PLAN = { ...SCENE, buffer: png(drawPage(CASE, { withPlan: false })) };
 
 export const test = base.extend({
@@ -51,11 +52,11 @@ class App {
     await this.page.locator(selector).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   }
 
-  async square(i, N = 6) {
-    const box = await this.page.locator('.board-inner').boundingBox(), size = box.width / (N + 0.6);
-    return [box.x + ((i % N) + 0.8) * size, box.y + (Math.floor(i / N) + 0.8) * size];
+  async square(i, cols = 6) {
+    const box = await this.page.locator('.board-inner').boundingBox(), size = box.width / (cols + 0.6);
+    return [box.x + ((i % cols) + 0.8) * size, box.y + (Math.floor(i / cols) + 0.8) * size];
   }
-  async tap(i) { await this.page.mouse.click(...await this.square(i)); }
+  async tap(i, cols) { await this.page.mouse.click(...await this.square(i, cols)); }
 
   get picker() { return this.page.getByRole('dialog', { name: 'Who is on this square?' }); }
   who(letter) { return this.picker.getByRole('button', { name: letter === 'V' ? 'Victim' : `Suspect ${letter}`, exact: true }); }

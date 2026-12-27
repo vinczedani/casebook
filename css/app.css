@@ -92,16 +92,19 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 .knob::before { content: ""; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; background: #12d6a055; box-shadow: 0 0 0 2px #0008; }
 .loupe { position: absolute; left: 8px; top: 8px; width: 110px; height: 110px; border-radius: 50%; border: 3px solid #fff; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .loupe.on { opacity: 1; } .loupe.right { left: auto; right: 8px; }
-.dock { display: flex; gap: 10px; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); margin-top: auto; justify-content: space-between; }
+.dock { display: flex; gap: 10px; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); margin-top: auto; justify-content: space-between; flex-wrap: wrap; }
 .stepper { display: flex; align-items: center; background: var(--panel); border-radius: 12px; }
-.stepper button { width: 46px; height: 46px; font-size: 24px; } .stepper output { min-width: 66px; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper button { width: 46px; height: 46px; font-size: 24px; } .stepper output { min-width: 26px; text-align: center; font-variant-numeric: tabular-nums; }
+.steppers { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; color: var(--soft); }
+.steppers output { color: var(--text); } .steppers + .btn { flex: 1; }
 .seg { display: flex; margin: 4px 12px; background: var(--panel); border-radius: 12px; padding: 3px; }
 .seg button { flex: 1; min-height: 42px; border-radius: 10px; font-size: 15px; transition: background .2s; }
 .seg .on { background: var(--line); font-weight: 600; }
 
 /* board */
-.board-frame { position: relative; width: 100%; aspect-ratio: 1; max-height: calc(100dvh - 300px); overflow: hidden; touch-action: none; background: #17121d; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; flex: none; }
-.board-inner { position: absolute; top: 0; left: 0; height: 100%; aspect-ratio: 1; transform-origin: 0 0; will-change: transform; }
+/* --shape: width / height of the board picture */
+.board-frame { position: relative; width: 100%; aspect-ratio: var(--shape); max-height: calc(100dvh - 300px); overflow: hidden; touch-action: none; background: #17121d; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; flex: none; }
+.board-inner { position: absolute; top: 0; left: 0; height: 100%; aspect-ratio: var(--shape); transform-origin: 0 0; will-change: transform; }
 .board-inner > img, .board-inner > canvas { width: 100%; height: 100%; display: block; pointer-events: none; transition: opacity .3s, filter .3s; }
 .over { position: absolute; inset: 0; pointer-events: none; }
 .over svg { width: 100%; height: 100%; display: block; }
@@ -215,7 +218,7 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
   .play, .scan:has(.dock) { display: grid; max-width: none; grid-template-columns: min(100dvh, 100vw - 320px) minmax(0, 1fr); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   .play { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
   .play > *, .scan:has(.dock) > * { grid-column: 2; min-width: 0; }
-  .play > .board-frame, .scan > .board-frame { grid-column: 1; grid-row: 1 / -1; max-height: none; align-self: center; }
+  .play > .board-frame, .scan > .board-frame { grid-column: 1; grid-row: 1 / -1; max-height: 100dvh; align-self: center; }
   .scan:has(.dock) > .scan-photo { grid-column: 1; grid-row: 1 / -1; height: 100dvh; margin: 0 auto; }
   .scan:has(.dock) { grid-template-rows: auto auto auto 1fr; }
   .scan > .dock { align-self: end; }
