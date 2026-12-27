@@ -1,1 +1,1 @@
-export const VERSION = '1.0.0'; // same as package.json
+export const VERSION = '1.0.1'; // same as package.json

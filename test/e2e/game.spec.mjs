@@ -126,3 +126,27 @@ test('saving works again after the browser drops the database', async ({ page, a
   await app.button('Open Case 1').click();
   await app.sees('A');
 });
+
+test('the board still works after the browser misses a finger being lifted', async ({ page, app }) => {
+  await app.newGame();
+  await app.place('A', SOLUTION.A);
+  await page.locator('.board-frame').dispatchEvent('pointerdown', { pointerId: 777, pointerType: 'touch', isPrimary: true, clientX: 5, clientY: 5 });
+  await app.place('B', SOLUTION.B);
+  await app.sees('AB');
+});
+
+test('a press that slides a little still counts, a long slide does not', async ({ page, app }) => {
+  await app.newGame();
+  const slide = async (px) => {
+    const [x, y] = await app.square(SOLUTION.A);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + px, y, { steps: 4 });
+    await page.mouse.up();
+  };
+  await slide(60);
+  await expect(app.picker).toBeHidden();
+  await slide(18);
+  await app.who('A').click();
+  await app.sees('A');
+});

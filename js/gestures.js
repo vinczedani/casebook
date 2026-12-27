@@ -1,3 +1,6 @@
+const SLIDE = 9; // pixels a finger may move and still be pressing
+const SHAKY = 24; // the same while there is nothing to drag, so it can only be a press
+
 // Pinch/drag zoom for the element inside `frame`. Single-finger behaviour is
 // up to the caller: onLong and onPaint return false to leave the gesture open.
 export function gestures(frame, inner, { onTap, onLong, onPaint, onPaintEnd, max = 5 }) {
@@ -23,6 +26,13 @@ export function gestures(frame, inner, { onTap, onLong, onPaint, onPaintEnd, max
   };
   frame.addEventListener('pointerdown', (e) => {
     if (e.button) return;
+    // The first finger down: any other still listed was lifted without the
+    // browser saying so, and would turn every later press into a pinch.
+    if (e.isPrimary && pts.size) {
+      if (start?.mode === 'paint') onPaintEnd?.();
+      pts.clear();
+      pinch = null;
+    }
     try { frame.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     clearTimeout(timer);
@@ -49,9 +59,11 @@ export function gestures(frame, inner, { onTap, onLong, onPaint, onPaintEnd, max
     }
     if (!start) return;
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
-    if (start.mode === 'tap' && Math.hypot(dx, dy) > 9) {
-      clearTimeout(timer);
-      start.mode = onPaint?.(...start.at, true) ? 'paint' : 'pan';
+    const moved = Math.hypot(dx, dy);
+    if (start.mode === 'tap' && moved > SLIDE) {
+      if (onPaint?.(...start.at, true)) start.mode = 'paint';
+      else if (k > 1 || moved > SHAKY) start.mode = 'pan';
+      if (start.mode !== 'tap') clearTimeout(timer);
     }
     if (start.mode === 'paint') {
       // Fill in between events, so a quick swipe does not skip squares.
@@ -72,6 +84,7 @@ export function gestures(frame, inner, { onTap, onLong, onPaint, onPaintEnd, max
   };
   frame.addEventListener('pointerup', up);
   frame.addEventListener('pointercancel', up);
+  frame.addEventListener('lostpointercapture', up);
   frame.addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = frame.getBoundingClientRect();
