@@ -5,54 +5,62 @@ export const MAX_N = 14;
 
 // A plan is {cols, rows, out, blocked, seat, wallV, wallH}; squares are numbered
 // row by row. Walls sit on edges: wallV[vi] is left of a square, wallH[hi] above.
-export const vi = (cols, r, c) => r * (cols + 1) + c;
-export const hi = (cols, r, c) => r * cols + c;
+const vi = (cols, r, c) => r * (cols + 1) + c;
+const hi = (cols, r, c) => r * cols + c;
+
+// Every edge once, in the order of the wall lists: its wall, and the squares left
+// and right of it or above and below (-1 is off the grid).
+export function edges({ cols, rows }) {
+  const list = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) {
+    const i = r * cols + c;
+    list.push({ walls: 'wallV', k: vi(cols, r, c), r, c, a: c > 0 ? i - 1 : -1, b: c < cols ? i : -1 });
+  }
+  for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c;
+    list.push({ walls: 'wallH', k: hi(cols, r, c), r, c, a: r > 0 ? i - cols : -1, b: r < rows ? i : -1 });
+  }
+  return list;
+}
+
+// Off the grid counts as outside.
+export const outsideOf = (out) => (i) => i < 0 || out[i];
 
 export const sameSize = (a, b) => a.cols === b.cols && a.rows === b.rows;
 // Nobody shares a row or column, so the shorter side sets how many people there
 // are. The longer side has lines that stay empty.
 export const headcount = ({ cols, rows }) => Math.min(cols, rows);
 
-export function computeRooms({ cols, rows, out, wallV, wallH }) {
-  const room = new Array(cols * rows).fill(-1);
+// The number of the room each square is in; -1 outside.
+export function computeRooms(plan) {
+  const outside = outsideOf(plan.out), next = plan.out.map(() => []);
+  for (const { walls, k, a, b } of edges(plan)) {
+    if (!plan[walls][k] && !outside(a) && !outside(b)) { next[a].push(b); next[b].push(a); }
+  }
+  const room = plan.out.map(() => -1);
   let id = 0;
   for (let s = 0; s < room.length; s++) {
-    if (out[s] || room[s] >= 0) continue;
-    const q = [s];
+    if (plan.out[s] || room[s] >= 0) continue;
+    const queue = [s];
     room[s] = id;
-    while (q.length) {
-      const i = q.pop(), r = (i / cols) | 0, c = i % cols;
-      const go = (j, wall) => { if (!wall && !out[j] && room[j] < 0) { room[j] = id; q.push(j); } };
-      if (c > 0) go(i - 1, wallV[vi(cols, r, c)]);
-      if (c < cols - 1) go(i + 1, wallV[vi(cols, r, c + 1)]);
-      if (r > 0) go(i - cols, wallH[hi(cols, r, c)]);
-      if (r < rows - 1) go(i + cols, wallH[hi(cols, r + 1, c)]);
-    }
+    while (queue.length) for (const j of next[queue.pop()]) if (room[j] < 0) { room[j] = id; queue.push(j); }
     id++;
   }
   return room;
 }
 
 export function emptyPlan({ cols, rows }) {
-  const n = cols * rows, none = () => new Array(n).fill(false);
-  return {
-    cols,
-    rows,
-    out: none(),
-    blocked: none(),
-    seat: none(),
-    wallV: Array.from({ length: rows * (cols + 1) }, (_, i) => i % (cols + 1) === 0 || i % (cols + 1) === cols),
-    wallH: Array.from({ length: cols * (rows + 1) }, (_, i) => i < cols || i >= n),
-  };
+  const none = (n) => new Array(n).fill(false), n = cols * rows;
+  return sealOutline({ cols, rows, out: none(n), blocked: none(n), seat: none(n), wallV: none(n + rows), wallH: none(n + cols) });
 }
 
 // Any edge between inside and outside is a wall, whatever was drawn.
 export function sealOutline(plan) {
-  const { cols, rows, out, wallV, wallH } = plan;
-  const o = (r, c) => r < 0 || c < 0 || r >= rows || c >= cols || out[r * cols + c];
-  const seal = (walls, k, a, b) => { if (a !== b) walls[k] = true; else if (a) walls[k] = false; };
-  for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) seal(wallV, vi(cols, r, c), o(r, c - 1), o(r, c));
-  for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) seal(wallH, hi(cols, r, c), o(r - 1, c), o(r, c));
+  const outside = outsideOf(plan.out);
+  for (const { walls, k, a, b } of edges(plan)) {
+    if (outside(a) !== outside(b)) plan[walls][k] = true;
+    else if (outside(a)) plan[walls][k] = false;
+  }
   return plan;
 }
 
@@ -98,9 +106,9 @@ export function checkAccusation(plan, marks, people, accusedId) {
   if (!victim || marks.placed[victim.id] === undefined) return { ok: false, reason: 'no-victim' };
   const there = room[marks.placed[victim.id]];
   const company = people.filter((p) => p.id !== victim.id && marks.placed[p.id] !== undefined && room[marks.placed[p.id]] === there);
-  if (!company.some((p) => p.id === accusedId)) return { ok: false, reason: 'elsewhere', company };
-  if (company.length > 1) return { ok: false, reason: 'crowd', company };
-  return { ok: true, company };
+  if (!company.some((p) => p.id === accusedId)) return { ok: false, reason: 'elsewhere' };
+  if (company.length > 1) return { ok: false, reason: 'crowd' };
+  return { ok: true };
 }
 
 // Corrections made by hand. A square is blocked or a seat, never both.

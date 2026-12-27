@@ -95,11 +95,12 @@ test('dragging with Nobody crosses out a row in one move', async ({ page, app })
   await app.seesCrosses(0);
 });
 
-test('a theory can be thrown away', async ({ app }) => {
+test('a theory shows what it breaks and can be thrown away', async ({ page, app }) => {
   await app.newGame();
   await app.place('A', SOLUTION.A);
   await app.button('What if').click();
-  await app.place('B', SOLUTION.B);
+  await app.place('B', SOLUTION.A + 1); // the same row
+  await expect(page.getByText('Two people share a row or column')).toBeVisible();
   await app.button('Discard').click();
   await app.sees('A');
 });
@@ -121,7 +122,10 @@ test('names, clue pages and faces', async ({ page, app }) => {
   await expect(page.getByText('Tap this face: Suspect B')).toBeVisible();
   await app.button('Close').click();
   await page.getByRole('option', { name: 'Zoe' }).click();
-  await expect(app.button('Open the page at Zoe')).toBeVisible();
+  const clue = app.button('Open the page at Zoe');
+  await expect(clue).toBeVisible();
+  await page.setViewportSize({ width: 667, height: 375 }); // the phone on its side
+  await expect.poll(async () => (await clue.boundingBox()).height).toBeGreaterThan(100);
 });
 
 test('saving works again after the browser drops the database', async ({ page, app }) => {

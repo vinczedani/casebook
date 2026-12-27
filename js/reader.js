@@ -13,29 +13,33 @@ const pixels = (canvas) => {
 export function startReader() {
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   const waiting = new Map();
-  let seq = 0;
+  let seq = 0, broken = null;
   worker.onmessage = ({ data: { id, result, error } }) => {
     const { ok, no } = waiting.get(id);
     waiting.delete(id);
     if (error) no(new Error(error)); else ok(result);
   };
   worker.onerror = () => {
-    for (const { no } of waiting.values()) no(new Problem('The scanner stopped working'));
+    broken = new Problem('The scanner stopped working');
+    for (const { no } of waiting.values()) no(broken);
     waiting.clear();
   };
   const call = (type, args, transfer = []) => new Promise((ok, no) => {
+    if (broken) { no(broken); return; }
     waiting.set(++seq, { ok, no });
     worker.postMessage({ id: seq, type, args }, transfer);
   });
-  const load = (small, large) => call('load', { small, large }, [small, large].filter(Boolean).map((i) => i.data.buffer));
+  // Calls are handled in order, so nobody waits for this one. If it fails, there
+  // is no photo and the next call says so.
+  const load = (small, large) => { call('load', { small, large }, [small, large].filter(Boolean).map((i) => i.data.buffer)).catch(() => {}); };
 
   return {
     // A live camera frame: good enough to find the grids, not to read them.
-    async glance(canvas) { await load(pixels(canvas), null); return call('find'); },
+    glance(canvas) { load(pixels(canvas), null); return call('find'); },
     // Returns the working-size picture that all grid coordinates refer to.
-    async load(source, turns) {
+    load(source, turns) {
       const canvas = draw(source, 1800, turns);
-      await load(pixels(canvas), pixels(draw(source, 3200, turns)));
+      load(pixels(canvas), pixels(draw(source, 3200, turns)));
       return canvas;
     },
     find: () => call('find'),

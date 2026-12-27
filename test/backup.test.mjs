@@ -22,7 +22,7 @@ const bytes = async (b) => [b.type, Buffer.from(await b.arrayBuffer()).toString(
 
 test('a backup brings back everything', async () => {
   const c = full();
-  const [back] = unpack(await pack([c]));
+  const [back] = await unpack(await pack([c]));
   for (const k of ['board', 'photo']) assert.deepEqual(await bytes(back[k]), await bytes(c[k]));
   assert.deepEqual(await bytes(back.clues[1]), await bytes(c.clues[1]));
   const plain = ({ board, photo, clues, ...rest }) => rest;
@@ -37,12 +37,12 @@ test('backups from the first versions, and cases without a photo, still work', a
   file.app = 'murdoku';
   const { cols, rows, ...plan } = file.cases[0].plan;
   Object.assign(file.cases[0], { N: 6, plan: { N: 6, ...plan } });
-  assert.equal(unpack(JSON.stringify(file)).length, 1);
+  assert.equal((await unpack(JSON.stringify(file))).length, 1);
 });
 
-test('other files are refused', () => {
+test('other files are refused', async () => {
   for (const text of ['', 'hello', '{}', 'null', '[]', '{"app":"other","cases":[]}', '{"app":"casebook"}']) {
-    assert.throws(() => unpack(text), { message: 'Not a backup from this app' }, text);
+    await assert.rejects(unpack(text), { message: 'Not a backup from this app' }, text);
   }
 });
 
@@ -67,7 +67,7 @@ test('damaged or tampered cases are refused', async () => {
   for (const [name, spoil] of Object.entries(breaks)) {
     const file = JSON.parse(good);
     spoil(file.cases[0]);
-    assert.throws(() => unpack(JSON.stringify(file)), { message: 'Backup is damaged' }, name);
+    await assert.rejects(unpack(JSON.stringify(file)), { message: 'Backup is damaged' }, name);
   }
 });
 

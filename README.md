@@ -33,10 +33,10 @@ A phone on the same network can open the development server, but browsers only a
 
 | Files in `js/` | What they do |
 | --- | --- |
-| `app` | The case list, menu, backups and start-up |
+| `app`, `offline` | The case list, menu, backups and start-up; switching to a new version |
 | `scan`, `camera`, `corners`, `review` | From photo to case, one file per screen |
 | `reader`, `worker`, `grid`, `plan`, `image` | Find the scene and the small plan, straighten them, read outline, walls, blocked squares and seats |
-| `play`, `picker`, `clues`, `people`, `board` | The game screen and its parts |
+| `play`, `picker`, `clues`, `people`, `board`, `accuse`, `session` | The game screen and its parts; `session` saves the case and runs the clock |
 | `game`, `rules` | Every move, undo, and the rules of the puzzle. No DOM, so easy to test |
 | `store`, `backup`, `settings` | What is kept on the device |
 | `i18n` | English and Hungarian. The English text is the key |

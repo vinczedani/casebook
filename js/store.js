@@ -1,6 +1,7 @@
 // Cases live in IndexedDB on this device. The database keeps the app's first
 // name, so cases saved before it was renamed still open.
-import { upgrade } from './game.js';
+import { Problem } from './i18n.js';
+import { mapPictures, upgrade } from './game.js';
 
 let opening = null;
 function open() {
@@ -49,16 +50,19 @@ function toBlob(v) {
   packed.set(blob, v);
   return blob;
 }
-const freeze = async (c) => ({ ...c, board: await toBytes(c.board), clues: await Promise.all(c.clues.map(toBytes)), ...(c.photo && { photo: await toBytes(c.photo) }) });
-const thaw = (c) => ({ ...c, board: toBlob(c.board), clues: c.clues.map(toBlob), ...(c.photo && { photo: toBlob(c.photo) }) });
 
-export const allCases = async () => (await run('readonly', (s) => s.getAll())).map((c) => upgrade(thaw(c)));
+export async function allCases() {
+  const rows = await run('readonly', (s) => s.getAll());
+  return Promise.all(rows.map(async (c) => upgrade(await mapPictures(c, toBlob))));
+}
 export const removeCase = (id) => run('readwrite', (s) => s.delete(id));
 export const putCase = (c) => putCases([c]);
 // All or nothing.
 export async function putCases(list) {
-  const rows = await Promise.all(list.map(freeze));
-  await run('readwrite', (s) => { for (const c of rows) s.put(c); });
+  try {
+    const rows = await Promise.all(list.map((c) => mapPictures(c, toBytes)));
+    await run('readwrite', (s) => { for (const c of rows) s.put(c); });
+  } catch { throw new Problem('Could not save. This browser may be out of space.'); }
 }
 
 // Ask the browser not to evict our data. Installed apps are usually granted it.

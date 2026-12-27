@@ -1,7 +1,7 @@
 // Backup files: JSON with the pictures inside. A file may come from anywhere,
 // so everything the app later relies on is checked before it is let in.
 import { Problem } from './i18n.js';
-import { upgrade } from './game.js';
+import { mapPictures, upgrade } from './game.js';
 import { headcount, MIN_N, MAX_N } from './rules.js';
 
 async function toURL(blob) {
@@ -19,9 +19,7 @@ function fromURL(url) {
 
 export async function pack(cases) {
   const out = [];
-  for (const c of cases) {
-    out.push({ ...c, board: await toURL(c.board), clues: await Promise.all(c.clues.map(toURL)), ...(c.photo && { photo: await toURL(c.photo) }) });
-  }
+  for (const c of cases) out.push(await mapPictures(c, toURL));
   return JSON.stringify({ app: 'casebook', version: 1, cases: out });
 }
 
@@ -58,17 +56,17 @@ function validCase(c) {
     && (!c.photo || (quad(c.grids.scene) && (!c.grids.plan || quad(c.grids.plan))));
 }
 
-export function unpack(json) {
+export async function unpack(json) {
   let file;
   try { file = JSON.parse(json); } catch { /* not JSON at all */ }
   // 'murdoku' is what the app called itself in its first backups.
   if (!['casebook', 'murdoku'].includes(file?.app) || !Array.isArray(file.cases)) throw new Problem('Not a backup from this app');
-  return file.cases.map((saved) => {
+  return Promise.all(file.cases.map((saved) => {
     let c, ok = false;
     try { c = upgrade(saved); ok = validCase(c); } catch { /* a part is missing */ }
     if (!ok) throw new Problem('Backup is damaged');
-    return { ...c, board: fromURL(c.board), clues: c.clues.map(fromURL), ...(c.photo && { photo: fromURL(c.photo) }) };
-  });
+    return mapPictures(c, fromURL);
+  }));
 }
 
 // An old backup never overwrites newer progress.

@@ -2,14 +2,15 @@
 import { t } from './i18n.js';
 import { h, icon, toast, sheet, confirmSheet, clock, buzz } from './ui.js';
 import { gestures } from './gestures.js';
-import { analyse, checkAccusation } from './rules.js';
-import { createGame, stopwatch } from './game.js';
-import { boardSVG, cellAt, planSVG, marksSVG, shape, span, MARGIN } from './board.js';
+import { analyse } from './rules.js';
+import { createGame } from './game.js';
+import { openSession } from './session.js';
+import { accuse } from './accuse.js';
+import { boardSVG, cellAt, planSVG, marksSVG, shape, squareAt } from './board.js';
 import { badge, caption, editPeople, nameOf } from './people.js';
 import { openPicker } from './picker.js';
 import { cluePages } from './clues.js';
 import { rules } from './help.js';
-import { putCase } from './store.js';
 import { settings, saveSettings } from './settings.js';
 import { VERSION } from './version.js';
 
@@ -21,34 +22,15 @@ const VIEWS = () => ({ scene: t('Scene'), faded: t('Faded scene'), plan: t('Plan
 export function play(root, c, exit) {
   const { plan, people } = c;
   let tool = 'place', selected = null, info = null, closePicker = () => {}, leaving = false;
-  const game = createGame(c, () => { render(); save(); });
-  const clues = cluePages(c, () => { render(); save(); });
-
-  // ----- saving and time: the clock runs only while the case is on screen -----
-  const watch = stopwatch(c.elapsed);
-  let saveTimer = 0, lock = null;
-  const flush = () => {
-    clearTimeout(saveTimer);
-    c.updated = Date.now();
-    c.elapsed = watch.read();
-    return putCase(c).catch(() => toast(t('Could not save. This browser may be out of space.')));
-  };
-  const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 250); };
-  const resume = () => {
-    if (!c.solved) watch.start();
-    navigator.wakeLock?.request('screen').then((l) => { if (leaving) l.release(); else lock = l; }).catch(() => {});
-  };
-  const onVisibility = () => { if (document.hidden) { watch.pause(); flush(); } else resume(); };
-  document.addEventListener('visibilitychange', onVisibility);
-  const autosave = setInterval(() => { if (!document.hidden && !c.solved) flush(); }, 15000);
-  const tick = setInterval(drawTime, 500);
+  const session = openSession(c, drawTime);
+  const changed = () => { render(); session.save(); };
+  const game = createGame(c, changed);
+  const clues = cluePages(c, changed);
 
   // ----- touching the board -----
   const pick = (i) => {
-    const b = inner.getBoundingClientRect(), size = b.width / span(plan)[0];
-    const spot = { x: b.left + ((i % plan.cols) + MARGIN) * size, y: b.top + (((i / plan.cols) | 0) + MARGIN) * size, size };
     closePicker();
-    closePicker = openPicker(game, i, spot, tool === 'maybe');
+    closePicker = openPicker(game, i, squareAt(plan, i, inner.getBoundingClientRect()), tool === 'maybe');
   };
   const onTap = (fx, fy) => {
     const i = cellAt(plan, fx, fy), here = game.personAt(i);
@@ -103,7 +85,7 @@ export function play(root, c, exit) {
       button('more', t('Menu'), menu)),
     frame, tools, tray, banner, clues.strip));
 
-  function drawTime() { timer.textContent = settings.timer ? clock(watch.read()) : ''; }
+  function drawTime() { timer.textContent = settings.timer ? clock(session.time()) : ''; }
 
   function cycleView() {
     const views = VIEWS(), keys = Object.keys(views);
@@ -140,7 +122,7 @@ export function play(root, c, exit) {
     redoB.disabled = solved || !c.redo.length;
     tools.replaceChildren(
       ...TOOLS().map(([k, label, i]) => h('button', { class: k === tool ? 'on' : '', 'aria-pressed': String(k === tool), disabled: solved, onclick: () => { tool = k; render(); } }, icon(i), label)),
-      h('button', { class: 'trial' + (c.trial ? ' on' : ''), 'aria-pressed': String(!!c.trial), disabled: solved, onclick: toggleTrial }, icon('fork'), t('What if')));
+      h('button', { class: 'trial' + (c.trial ? ' on' : ''), 'aria-pressed': String(!!c.trial), disabled: solved, onclick: () => (c.trial ? game.endTrial(true) : game.startTrial()) }, icon('fork'), t('What if')));
     const scroll = tray.scrollLeft;
     tray.replaceChildren(...people.map((p) => {
       const on = p.id === selected, placed = c.marks.placed[p.id] !== undefined;
@@ -155,10 +137,11 @@ export function play(root, c, exit) {
   // What to say under the board: [colour, text, ...[button, action]]
   function news() {
     if (c.solved) return ['good', t('Case closed: {name}', { name: nameOf(game.person(c.solved.by)) }), [t('Reopen'), reopen]];
-    if (c.trial) return ['guess', t('Trying a theory'), [t('Discard'), () => game.endTrial(false)], [t('Keep'), () => game.endTrial(true)]];
-    if (info.clash.size) return ['bad', t('Two people share a row or column')];
-    if (Object.keys(c.marks.placed).length === people.length) return ['good', t('Everyone is placed'), [t('Name the murderer'), accuse]];
-    if (info.dead.length) return ['bad', t('A row or column has no squares left')];
+    const problem = info.clash.size ? t('Two people share a row or column') : info.dead.length ? t('A row or column has no squares left') : '';
+    // A contradiction is just what a theory is meant to show.
+    if (c.trial) return [problem ? 'bad' : 'guess', problem || t('New marks are only a theory'), [t('Discard'), () => game.endTrial(false)], [t('Keep'), () => game.endTrial(true)]];
+    if (problem) return ['bad', problem];
+    if (Object.keys(c.marks.placed).length === people.length) return ['good', t('Everyone is placed'), [t('Name the murderer'), () => accuse(c, solve)]];
     return null;
   }
   function drawBanner() {
@@ -168,39 +151,17 @@ export function play(root, c, exit) {
     banner.replaceChildren(...(text ? [h('span', {}, text), ...actions.map(([label, onclick]) => h('button', { onclick }, label))] : []));
   }
 
-  function toggleTrial() {
-    if (c.trial) { game.endTrial(true); return; }
-    game.startTrial();
-    toast(t('New marks are now a theory you can keep or discard.'));
-  }
-
   // ----- closing the case -----
-  function accuse() {
-    sheet(t('Who did it?'), (b, close) => {
-      const verdict = h('div', { class: 'verdict', role: 'status' });
-      const judge = (p) => {
-        const r = checkAccusation(plan, c.marks, people, p.id);
-        if (r.ok) { close(); solve(p); return; }
-        const why = r.reason === 'no-victim' ? t('The victim is not on the board.')
-          : r.reason === 'crowd' ? t('{name} was there, but so were others.', { name: nameOf(p) })
-            : t('{name} was not in the same area as the victim.', { name: nameOf(p) });
-        verdict.replaceChildren(h('p', {}, why), h('button', { class: 'btn small', onclick: () => { close(); solve(p); } }, t('Close the case anyway')));
-        verdict.animate([{ transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'none' }], { duration: 160, iterations: 2 });
-      };
-      b.append(h('p', {}, t('The murderer is the one person alone with the victim in the same area.')),
-        h('div', { class: 'lineup' }, people.filter((p) => !p.victim).map((p) => h('button', { class: 'chip', 'aria-label': nameOf(p), onclick: () => judge(p) }, badge(p), h('small', {}, p.name || p.letter)))), verdict);
-    });
-  }
   function solve(p) {
-    watch.pause();
+    session.stopClock();
     game.solve(p.id);
     buzz([30, 60, 30]);
     const stamp = h('div', { class: 'stamp' }, t('Case closed'));
     frame.append(stamp);
     setTimeout(() => stamp.remove(), 2600);
-    toast(t('Solved in {time}. Your placement fits the grid; compare with the book\'s answer for the clues.', { time: clock(watch.read()) }));
+    toast(t('Solved in {time}. Your placement fits the grid; compare with the book\'s answer for the clues.', { time: clock(session.time()) }));
   }
-  function reopen() { watch.start(); game.reopen(); }
+  function reopen() { session.startClock(); game.reopen(); }
 
   function menu() {
     sheet(t('Case'), (b, close) => {
@@ -208,15 +169,15 @@ export function play(root, c, exit) {
       const toggle = (key, label, note) => h('label', { class: 'switch' }, h('span', {}, label, h('small', {}, note)),
         h('input', { type: 'checkbox', checked: settings[key], onchange: (e) => { saveSettings({ [key]: e.target.checked }); render(); } }));
       b.append(
-        h('input', { type: 'text', value: c.title, maxlength: 60, placeholder: t('Page or case name'), 'aria-label': t('Case name'), oninput: (e) => { c.title = e.target.value.trim(); render(); save(); } }),
+        h('input', { type: 'text', value: c.title, maxlength: 60, placeholder: t('Page or case name'), 'aria-label': t('Case name'), oninput: (e) => { c.title = e.target.value.trim(); changed(); } }),
         item(t('How to play'), () => rules()),
-        item(t('People and names'), () => editPeople(people, () => { render(); save(); })),
+        item(t('People and names'), () => editPeople(people, changed)),
         item(t('Fix the scene'), () => leave('fix')),
         c.clues.length ? item(t('Open clue pages'), () => clues.open()) : item(t('Scan the suspects page'), clues.add),
         toggle('dim', t('Shade used rows and columns'), t('Darkens squares nobody else can take')),
         toggle('nudge', t('Point out last squares'), t('Outlines the only square left in a line')),
         toggle('timer', t('Show timer'), t('Stops while the app is closed')),
-        item(t('Clear all marks'), () => confirmSheet(t('Clear all marks?'), t('Everyone leaves the board. You can still undo this.'), t('Clear'), () => { watch.start(); game.clearAll(); }), 'warn'),
+        item(t('Clear all marks'), () => confirmSheet(t('Clear all marks?'), t('Everyone leaves the board. You can still undo this.'), t('Clear'), () => { session.startClock(); game.clearAll(); }), 'warn'),
         h('p', { class: 'note' }, t('Version {v}', { v: VERSION })));
     });
   }
@@ -225,19 +186,16 @@ export function play(root, c, exit) {
     if (leaving) return;
     leaving = true;
     closePicker();
-    watch.pause();
-    clearInterval(tick);
-    clearInterval(autosave);
-    document.removeEventListener('visibilitychange', onVisibility);
-    lock?.release().catch(() => {});
     touch.stop();
-    await flush();
+    root.inert = true; // nothing can be changed any more
+    await clues.finish();
+    await session.close();
     clues.stop();
     URL.revokeObjectURL(boardURL);
+    root.inert = false;
     exit(next);
   }
 
   render();
-  if (!document.hidden) resume();
   if (!settings.helped) rules(() => saveSettings({ helped: true }));
 }

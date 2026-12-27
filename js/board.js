@@ -1,5 +1,5 @@
 // Draws a case as SVG. Units: one square = 100.
-import { computeRooms, hi, vi } from './rules.js';
+import { computeRooms, edges } from './rules.js';
 
 export const MARGIN = 0.3; // of a square, kept around the scene: art pokes out
 
@@ -23,9 +23,15 @@ export function cellAt(plan, fx, fy) {
   return x < 0 || y < 0 || x >= plan.cols || y >= plan.rows ? -1 : y * plan.cols + x;
 }
 
+// Where square `i` is on screen, given the box of the board picture.
+export function squareAt(plan, i, box) {
+  const size = box.width / span(plan)[0];
+  return { x: box.left + ((i % plan.cols) + MARGIN) * size, y: box.top + (((i / plan.cols) | 0) + MARGIN) * size, size };
+}
+
 // review: over the photo, for checking what was read, so no colours of its own.
 export function planSVG(plan, { review = false } = {}) {
-  const { cols, rows, out, blocked, seat, wallV, wallH } = plan;
+  const { cols, rows, out, blocked, seat } = plan;
   const room = computeRooms(plan);
   let s = '';
   for (let i = 0; i < cols * rows; i++) {
@@ -39,8 +45,7 @@ export function planSVG(plan, { review = false } = {}) {
     if (seat[i]) s += `<rect x="${x + 10}" y="${y + 10}" width="80" height="80" rx="22" fill="none" stroke="${review ? '#0b7a75' : '#8a7f92'}" stroke-width="${review ? 6 : 4}"/>`;
   }
   let d = '';
-  for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) if (wallV[vi(cols, r, c)]) d += `M${c * 100} ${r * 100}v100`;
-  for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) if (wallH[hi(cols, r, c)]) d += `M${c * 100} ${r * 100}h100`;
+  for (const { walls, k, r, c } of edges(plan)) if (plan[walls][k]) d += `M${c * 100} ${r * 100}${walls === 'wallV' ? 'v' : 'h'}100`;
   return s + `<path d="${d}" fill="none" stroke="${review ? '#c0392b' : '#2a2230'}" stroke-width="${review ? 9 : 8}" stroke-linecap="square"/>`;
 }
 

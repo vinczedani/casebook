@@ -14,11 +14,17 @@ export function defaultPeople(count) {
 }
 
 export const emptyMarks = () => ({ placed: {}, notes: {}, x: {} });
-const freshStart = (plan) => ({ people: defaultPeople(headcount(plan)), marks: emptyMarks(), undo: [], redo: [], trial: null, solved: null });
+const freshStart = (people) => ({ people, marks: emptyMarks(), undo: [], redo: [], trial: null, solved: null });
 
 // scene = { plan, board, photo?, grids? }
 export function newCase(scene, title, now = Date.now()) {
-  return { id: crypto.randomUUID(), title, clues: [], elapsed: 0, created: now, updated: now, ...freshStart(scene.plan), ...scene };
+  return { id: crypto.randomUUID(), title, clues: [], elapsed: 0, created: now, updated: now, ...freshStart(defaultPeople(headcount(scene.plan))), ...scene };
+}
+
+// The same case with `fn` applied to each of its pictures.
+export async function mapPictures(c, fn) {
+  const [board, photo, ...clues] = await Promise.all([c.board, c.photo, ...c.clues].map((v) => v && fn(v)));
+  return { ...c, board, clues, ...(photo && { photo }) };
 }
 
 // Boards used to be square, with one size N. Cases saved then still open.
@@ -28,14 +34,22 @@ export function upgrade({ N, ...c }) {
   return { ...c, plan: sized(c.plan), ...(c.grids && { grids: { scene: sized(c.grids.scene), plan: sized(c.grids.plan) } }) };
 }
 
-// Swap in a corrected scene. Marks only make sense on a board of the same
-// size, and nobody stays on a square that turned out to be blocked.
-export function withScene(c, scene, now = Date.now()) {
-  if (!sameSize(c.plan, scene.plan)) return { ...c, ...freshStart(scene.plan), ...scene, updated: now };
+// Marks only make sense on a board of the same size, the same way up.
+export const startsOver = (c, plan, turns = 0) => turns % 4 !== 0 || !sameSize(c.plan, plan);
+
+// Swap in a corrected scene, turned by `turns` quarters. Nobody stays on a
+// square that turned out to be blocked.
+export function withScene(c, scene, turns = 0, now = Date.now()) {
+  if (startsOver(c, scene.plan, turns)) {
+    const count = headcount(scene.plan);
+    return { ...c, ...freshStart(c.people.length === count ? c.people : defaultPeople(count)), ...scene, updated: now };
+  }
   const ok = (i) => !scene.plan.out[i] && !scene.plan.blocked[i];
   const keep = (o, at) => Object.fromEntries(Object.entries(o).filter(([k, v]) => ok(at(k, v))));
-  const marks = { placed: keep(c.marks.placed, (_, i) => i), notes: keep(c.marks.notes, (i) => i), x: keep(c.marks.x, (i) => i) };
-  return { ...c, ...scene, marks, updated: now };
+  const clean = ({ placed, notes, x }) => ({ placed: keep(placed, (_, i) => i), notes: keep(notes, (i) => i), x: keep(x, (i) => i) });
+  // Undo, redo and a theory must not bring anyone back there either.
+  const saved = (s) => JSON.stringify(clean(JSON.parse(s)));
+  return { ...c, ...scene, marks: clean(c.marks), undo: c.undo.map(saved), redo: c.redo.map(saved), trial: c.trial && saved(c.trial), updated: now };
 }
 
 // Runs only while started; `elapsed` is in seconds.
@@ -53,14 +67,16 @@ export function stopwatch(elapsed, now = Date.now) {
 export function createGame(c, changed) {
   const { people, plan } = c;
   const snapshot = () => JSON.stringify(c.marks);
+  // Makes everything since `before` one move to undo. False if nothing changed.
   const record = (before) => {
-    if (before === snapshot()) return;
+    if (before === snapshot()) return false;
     c.undo.push(before);
     if (c.undo.length > UNDO_LIMIT) c.undo.shift();
     c.redo = [];
-    changed();
+    return true;
   };
-  const commit = (fn) => { const before = snapshot(); fn(c.marks); record(before); };
+  const edit = (fn) => { const before = snapshot(); fn(c.marks); return record(before); };
+  const commit = (fn) => { if (edit(fn)) changed(); };
   const step = (from, to) => {
     if (!c[from].length || c.solved) return;
     c[to].push(snapshot());
@@ -107,7 +123,7 @@ export function createGame(c, changed) {
       if (stroke.on) c.marks.x[i] = 1; else delete c.marks.x[i];
       return true;
     },
-    endStroke() { if (stroke) record(stroke.before); stroke = null; },
+    endStroke() { if (stroke && record(stroke.before)) changed(); stroke = null; },
 
     undo: () => step('undo', 'redo'),
     redo: () => step('redo', 'undo'),
@@ -116,7 +132,7 @@ export function createGame(c, changed) {
     endTrial(keep) {
       const before = JSON.parse(c.trial);
       c.trial = null;
-      if (!keep) commit((m) => Object.assign(m, before));
+      if (!keep) edit((m) => Object.assign(m, before));
       changed();
     },
 
@@ -125,7 +141,7 @@ export function createGame(c, changed) {
     clearAll() {
       c.solved = null;
       c.trial = null;
-      commit((m) => Object.assign(m, emptyMarks()));
+      edit((m) => Object.assign(m, emptyMarks()));
       changed();
     },
   };

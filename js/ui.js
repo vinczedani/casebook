@@ -43,8 +43,8 @@ export const buzz = (pattern) => navigator.vibrate?.(pattern);
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // A row of choices. options: [[value, label], ...]
-export function segment(options, value, pick, cls = '') {
-  return h('div', { class: 'seg ' + cls }, options.map(([v, label]) =>
+export function segment(options, value, pick) {
+  return h('div', { class: 'seg' }, options.map(([v, label]) =>
     h('button', { class: v === value ? 'on' : '', 'aria-pressed': String(v === value), onclick: () => pick(v) }, label)));
 }
 

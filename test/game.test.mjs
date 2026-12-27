@@ -142,12 +142,38 @@ test('correcting the scene keeps marks, except on squares now blocked', () => {
   game.toggleCross(4);
   const plan = structuredClone(CASE);
   plan.blocked[0] = plan.blocked[3] = true;
-  const fixed = withScene(c, { plan, board: null }, 2000);
+  const fixed = withScene(c, { plan, board: null }, 0, 2000);
   assert.deepEqual(fixed.marks, { placed: { p1: 9 }, notes: {}, x: { 4: 1 } });
   assert.deepEqual([fixed.id, fixed.title, fixed.updated], [c.id, 'Test', 2000]);
+  // Undo and a theory cannot put anyone back on a blocked square.
+  const again = createGame(fixed, () => {});
+  while (fixed.undo.length) { again.undo(); assert.equal(fixed.marks.placed.p0, undefined); }
   const bigger = withScene(c, { plan: emptyPlan({ cols: 7, rows: 7 }), board: null });
   assert.equal(bigger.people.length, 7);
   assert.deepEqual([bigger.marks.placed, bigger.undo, bigger.id], [{}, [], c.id]);
+});
+
+test('a scene that was turned or resized starts over, but keeps the names', () => {
+  const { c, game } = start();
+  game.place('p0', 0);
+  c.people[0].name = 'Zoe';
+  const turned = withScene(c, { plan: structuredClone(CASE), board: null }, 1);
+  assert.deepEqual([turned.marks.placed, turned.people[0].name], [{}, 'Zoe']);
+  const longer = withScene(c, { plan: emptyPlan({ cols: 6, rows: 8 }), board: null });
+  assert.deepEqual([longer.marks.placed, longer.people[0].name], [{}, 'Zoe']);
+  assert.deepEqual(withScene(c, { plan: structuredClone(CASE), board: null }, 4).marks.placed, { p0: 0 });
+});
+
+test('every move is reported once', () => {
+  const { c } = start();
+  let calls = 0;
+  const game = createGame(c, () => calls++);
+  const once = (move) => { calls = 0; move(); assert.equal(calls, 1); };
+  once(() => game.startTrial());
+  once(() => game.place('p0', 0));
+  once(() => game.endTrial(false));
+  once(() => { game.startStroke(8); game.paint(8); game.paint(9); game.endStroke(); });
+  once(() => game.clearAll());
 });
 
 test('the clock only counts while running', () => {

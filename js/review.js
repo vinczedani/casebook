@@ -7,7 +7,7 @@ import { boardSVG, cellAt, planSVG, shape, toCell } from './board.js';
 
 // Changes `plan` in place. Resolves with {title}, 'corners', or null when
 // cancelled. `fixing`: an existing case, which already has its name.
-export function reviewPlan(root, { plan, board }, { fixing, note, corners }) {
+export function reviewPlan(root, { plan, board }, { fixing, note, warning, corners }) {
   return new Promise((resolve) => {
     let tool = 'blocked';
     const over = h('div', { class: 'over' });
@@ -16,7 +16,7 @@ export function reviewPlan(root, { plan, board }, { fixing, note, corners }) {
     const tabs = h('div', {});
     const render = () => {
       over.innerHTML = boardSVG(plan, planSVG(plan, { review: true }));
-      tabs.replaceChildren(segment([['blocked', t('Blocked')], ['seat', t('Seat')], ['wall', t('Wall')], ['out', t('Outside')]], tool, (k) => { tool = k; render(); }, 'four'));
+      tabs.replaceChildren(segment([['blocked', t('Blocked')], ['seat', t('Seat')], ['wall', t('Wall')], ['out', t('Outside')]], tool, (k) => { tool = k; render(); }));
     };
     const touch = gestures(frame, inner, {
       onTap: (fx, fy) => {
@@ -35,7 +35,7 @@ export function reviewPlan(root, { plan, board }, { fixing, note, corners }) {
         h('h1', {}, fixing ? t('Fix the scene') : t('Check the scene')),
         corners && h('button', { class: 'txt', onclick: () => done('corners') }, t('Corners'))),
       frame,
-      h('p', { class: 'note' }, note),
+      h('p', { class: 'note' }, warning && h('b', { role: 'alert' }, warning), note),
       tabs,
       h('footer', { class: 'dock' }, !fixing && title,
         h('button', { class: 'btn primary', onclick: () => done({ title: title.value.trim() }) }, fixing ? t('Save') : t('Open the case')))));

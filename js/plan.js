@@ -1,6 +1,6 @@
 // Reads the small plan: outline, walls, blocked squares and seats.
 import { clamp, median, rectify, toGray } from './image.js';
-import { computeRooms, hi, vi } from './rules.js';
+import { computeRooms, edges, emptyPlan, outsideOf, sealOutline } from './rules.js';
 
 const C = 48; // px per cell in the rectified plan
 const M = 12; // margin
@@ -33,22 +33,19 @@ function findSeats(g, width, { cols, rows }) {
   return seat.map((s) => s > 0.04);
 }
 
-function readEdges(img, grid) {
-  const { p, cols, rows } = grid, width = cols * C + 2 * M, height = rows * C + 2 * M;
-  const flat = rectify(img, p, width, height, M / (cols * C), M / (rows * C));
-  const g = toGray(flat);
+// Ink on every edge: contrast summed across the stroke ~ width x darkness.
+// Seats have an outline hugging the edge, but only along its middle; next to
+// one, measure near the edge's two ends instead.
+function measureInk(g, width, grid, seat) {
+  const height = g.length / width;
   const at = (x, y) => g[clamp(y, 0, height - 1) * width + clamp(x, 0, width - 1)];
-  // Ink on one cell edge: contrast summed across the stroke ~ width x darkness.
-  // Seats have an outline hugging the edge, but only along its middle; next to
-  // one, measure near the edge's two ends instead.
   const middle = [], ends = [4, 5, 6, 7, C - 7, C - 6, C - 5, C - 4];
   for (let k = 9; k < C - 9; k += 2) middle.push(k);
-  const ink = (vertical, line, cell, nearSeat) => {
-    const base = M + line * C, from = M + cell * C;
-    const vals = [];
-    for (const k of nearSeat ? ends : middle) {
+  return edges(grid).map((e) => {
+    const upright = e.walls === 'wallV', x = M + e.c * C, y = M + e.r * C;
+    const vals = (seat[e.a] || seat[e.b] ? ends : middle).map((k) => {
       const prof = [];
-      for (let d = -11; d <= 11; d++) prof.push(vertical ? at(base + d, from + k) : at(from + k, base + d));
+      for (let d = -11; d <= 11; d++) prof.push(upright ? at(x + d, y + k) : at(x + k, y + d));
       const l = (prof[0] + prof[1] + prof[2]) / 3, r = (prof[20] + prof[21] + prof[22]) / 3;
       const bg = Math.min(l, r);
       let sum = 0;
@@ -56,99 +53,82 @@ function readEdges(img, grid) {
         const v = (bg - prof[i]) / bg;
         if (v > 0.015) sum += v;
       }
-      vals.push(sum);
-    }
-    return median(vals);
-  };
-  const seat = findSeats(g, width, grid);
-  const isSeat = (r, c) => r >= 0 && c >= 0 && r < rows && c < cols && seat[r * cols + c];
-  const v = [], hz = [];
-  for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) v.push(ink(true, c, r, isSeat(r, c - 1) || isSeat(r, c)));
-  for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) hz.push(ink(false, r, c, isSeat(r - 1, c) || isSeat(r, c)));
-  return { v, h: hz, g, width, seat };
+      return sum;
+    });
+    return { ...e, ink: median(vals) };
+  });
 }
 
-export function readPlan(img, grid) {
-  const { cols, rows } = grid, E = readEdges(img, grid);
-  const { g, width } = E;
-  const all = [...E.v, ...E.h];
+// Squares reached from off the grid through edges with no ink at all.
+function findOutside(inked, count) {
+  const floor = 0.3 * median(inked.map((e) => e.ink).filter((x) => x > 0.05));
+  const open = inked.filter((e) => e.ink < floor), out = new Array(count).fill(false);
+  const outside = outsideOf(out);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const { a, b } of open) if (outside(a) !== outside(b)) { out[outside(a) ? b : a] = true; grew = true; }
+  }
+  return out;
+}
 
-  // Flood in from outside through edges with no ink at all.
-  const floor = 0.3 * median(all.filter((x) => x > 0.05));
-  const out = new Array(cols * rows).fill(false);
-  const queue = [];
-  const mark = (r, c) => { const i = r * cols + c; if (!out[i]) { out[i] = true; queue.push(i); } };
-  for (let r = 0; r < rows; r++) {
-    if (E.v[vi(cols, r, 0)] < floor) mark(r, 0);
-    if (E.v[vi(cols, r, cols)] < floor) mark(r, cols - 1);
-  }
-  for (let c = 0; c < cols; c++) {
-    if (E.h[hi(cols, 0, c)] < floor) mark(0, c);
-    if (E.h[hi(cols, rows, c)] < floor) mark(rows - 1, c);
-  }
-  while (queue.length) {
-    const i = queue.pop(), r = (i / cols) | 0, c = i % cols;
-    if (c > 0 && E.v[vi(cols, r, c)] < floor) mark(r, c - 1);
-    if (c < cols - 1 && E.v[vi(cols, r, c + 1)] < floor) mark(r, c + 1);
-    if (r > 0 && E.h[hi(cols, r, c)] < floor) mark(r - 1, c);
-    if (r < rows - 1 && E.h[hi(cols, r + 1, c)] < floor) mark(r + 1, c);
-  }
-  const isOut = (r, c) => r < 0 || c < 0 || r >= rows || c >= cols || out[r * cols + c];
-
-  // The outline is always a wall, which tells us how heavy a wall looks here.
-  const heavy = [], inner = [];
-  const each = (fn) => {
-    for (let r = 0; r < rows; r++) for (let c = 0; c <= cols; c++) fn('v', vi(cols, r, c), isOut(r, c - 1), isOut(r, c), r, c);
-    for (let r = 0; r <= rows; r++) for (let c = 0; c < cols; c++) fn('h', hi(cols, r, c), isOut(r - 1, c), isOut(r, c), r, c);
-  };
-  each((k, i, a, b) => { if (a !== b) heavy.push(E[k][i]); else if (!a) inner.push(E[k][i]); });
-  inner.sort((a, b) => a - b);
-  // Walls and hairlines form two groups; cut at the widest gap between them.
-  const thin = Math.max(inner[Math.floor(inner.length * 0.3)] || 0, 0.01);
-  const top = median(heavy);
+// How much ink makes a wall. The outline is always one, which tells how heavy
+// walls look here. Walls and hairlines form two groups; cut at the widest gap.
+function wallCut(outline, inner) {
+  inner = [...inner].sort((a, b) => a - b);
+  const thin = Math.max(inner[Math.floor(inner.length * 0.3)] || 0, 0.01), top = median(outline);
   let cut = Math.sqrt(thin * top), gap = 1;
   for (let i = 1; i < inner.length; i++) {
     const a = Math.max(inner[i - 1], thin), b = inner[i];
     if (b > thin * 1.4 && a < top * 0.8 && b / a > gap) { gap = b / a; cut = Math.sqrt(a * b); }
   }
-  const wall = { v: E.v.map(() => false), h: E.h.map(() => false) };
-  each((k, i, a, b) => { wall[k][i] = a !== b || (!a && E[k][i] > cut); });
+  return cut;
+}
 
-  const at = (x, y) => g[Math.round(y) * width + Math.round(x)];
-  const seat = E.seat.map((x, i) => x && !out[i]);
-
-  // Blocked squares are tinted. Compare brightness right across each shared
-  // edge, so page shadows (which change slowly) cancel out.
-  // Hard shadows do change within a square; follow the slope up to the edge.
-  const strip = (r, c, side) => {
-    const [near, far] = seat[r * cols + c] ? [14, 20] : [7, 13];
+// Blocked squares are tinted. Compare brightness right across each shared edge,
+// so page shadows (which change slowly) cancel out.
+// Hard shadows do change within a square; follow the slope up to the edge.
+function compareSquares(g, width, cols, seat, shared) {
+  const strip = (i, side) => {
+    const x0 = M + (i % cols) * C, y0 = M + ((i / cols) | 0) * C, [near, far] = seat[i] ? [14, 20] : [7, 13];
     const level = (from) => {
       const v = [];
       for (let t = 10; t < C - 10; t++) for (let d = from - 1; d <= from + 1; d++) {
         const x = side === 'l' ? d : side === 'r' ? C - 1 - d : t;
         const y = side === 't' ? d : side === 'b' ? C - 1 - d : t;
-        v.push(Math.log(at(M + c * C + x, M + r * C + y)));
+        v.push(Math.log(g[(y0 + y) * width + x0 + x]));
       }
       return median(v);
     };
     const n = level(near), slope = (n - level(far)) / (far - near);
     return n + slope * near * 0.8;
   };
-  const pairs = [];
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    if (isOut(r, c)) continue;
-    if (!isOut(r, c + 1)) pairs.push([r * cols + c, r * cols + c + 1, strip(r, c, 'r') - strip(r, c + 1, 'l'), wall.v[vi(cols, r, c + 1)]]);
-    if (!isOut(r + 1, c)) pairs.push([r * cols + c, r * cols + c + cols, strip(r, c, 'b') - strip(r + 1, c, 't'), wall.h[hi(cols, r + 1, c)]]);
-  }
-  const blocked = labelShaded(out, seat, pairs);
-  const room = computeRooms({ cols, rows, out, wallV: wall.v, wallH: wall.h });
-  // Drop walls that do not separate anything (door marks, smudges).
-  each((k, i, a, b, r, c) => {
-    if (a || b || !wall[k][i]) return;
-    const x = k === 'v' ? r * cols + c - 1 : (r - 1) * cols + c;
-    if (room[x] === room[r * cols + c]) wall[k][i] = false;
+  return shared.map(({ walls, a, b, wall }) => {
+    const [from, to] = walls === 'wallV' ? ['r', 'l'] : ['b', 't'];
+    return [a, b, strip(a, from) - strip(b, to), wall];
   });
-  return { cols, rows, out, wallV: wall.v, wallH: wall.h, seat, blocked };
+}
+
+export function readPlan(img, { p, cols, rows }) {
+  const width = cols * C + 2 * M, height = rows * C + 2 * M;
+  const g = toGray(rectify(img, p, width, height, M / (cols * C), M / (rows * C)));
+  const seats = findSeats(g, width, { cols, rows });
+  const inked = measureInk(g, width, { cols, rows }, seats);
+
+  const out = findOutside(inked, cols * rows), outside = outsideOf(out);
+  const seat = seats.map((x, i) => x && !out[i]);
+  const outline = inked.filter((e) => outside(e.a) !== outside(e.b));
+  const shared = inked.filter((e) => !outside(e.a) && !outside(e.b));
+  const cut = wallCut(outline.map((e) => e.ink), shared.map((e) => e.ink));
+  for (const e of shared) e.wall = e.ink > cut;
+  const blocked = labelShaded(out, seat, compareSquares(g, width, cols, seat, shared));
+
+  const plan = { ...emptyPlan({ cols, rows }), out, seat, blocked };
+  for (const { walls, k, wall } of shared) plan[walls][k] = wall;
+  sealOutline(plan);
+  // Drop walls that do not separate anything (door marks, smudges).
+  const room = computeRooms(plan);
+  for (const { walls, k, a, b } of shared) if (room[a] === room[b]) plan[walls][k] = false;
+  return plan;
 }
 
 function labelShaded(out, seat, pairs) {

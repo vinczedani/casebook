@@ -1,12 +1,12 @@
 // Offline copy of the app. Each version is stored whole, so files of two
 // versions never mix. VERSION is a fingerprint of the files below: run
 // `npm run stamp` after changing any of them (the tests check it).
-const VERSION = 'b596003dc5bb';
+const VERSION = '04553afdada5';
 const CACHE = `casebook-${VERSION}`;
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  ...['app', 'backup', 'board', 'camera', 'clues', 'corners', 'game', 'gestures', 'grid', 'help', 'i18n', 'image', 'people', 'picker', 'plan', 'play', 'reader', 'review', 'rules', 'scan', 'settings', 'store', 'ui', 'version', 'worker'].map((f) => `js/${f}.js`),
+  ...['accuse', 'app', 'backup', 'board', 'camera', 'clues', 'corners', 'game', 'gestures', 'grid', 'help', 'i18n', 'image', 'offline', 'people', 'picker', 'plan', 'play', 'reader', 'review', 'rules', 'scan', 'session', 'settings', 'store', 'ui', 'version', 'worker'].map((f) => `js/${f}.js`),
 ];
 
 self.addEventListener('install', (e) => {

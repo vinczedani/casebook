@@ -14,7 +14,10 @@ export function cluePages(c, changed) {
   const strip = h('div', { class: 'clue' });
   let urls = c.clues.map((b) => URL.createObjectURL(b));
 
-  async function add() {
+  // Leaving the case waits for a page that is still being added.
+  let adding = null, live = true;
+  const add = () => (adding = scanPage());
+  async function scanPage() {
     try {
       const shot = await capture({ title: t('Scan the suspects page'), hint: t('Fill the view with the suspects and their clues') });
       if (!shot) return;
@@ -22,7 +25,7 @@ export function cluePages(c, changed) {
       c.clues.push(page);
       urls.push(URL.createObjectURL(page));
       changed();
-      open({ page: c.clues.length - 1, linking: true });
+      if (live) open({ page: c.clues.length - 1, linking: true });
     } catch (e) { complain(e); }
   }
 
@@ -116,5 +119,9 @@ export function cluePages(c, changed) {
     }
   }
 
-  return { strip, render, add, open, stop: () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls = []; } };
+  return {
+    strip, render, add, open,
+    finish() { live = false; return adding; },
+    stop() { urls.forEach((u) => URL.revokeObjectURL(u)); urls = []; },
+  };
 }

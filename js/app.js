@@ -1,4 +1,4 @@
-import { t, LANGS, setLang, applyLang, Problem } from './i18n.js';
+import { t, LANGS, setLang, applyLang } from './i18n.js';
 import { h, icon, toast, complain, sheet, confirmSheet, segment, clock, reducedMotion } from './ui.js';
 import { allCases, putCase, putCases, removeCase, persist } from './store.js';
 import { pack, unpack, newer } from './backup.js';
@@ -7,6 +7,7 @@ import { VERSION } from './version.js';
 import { scanCase, fixCase } from './scan.js';
 import { play } from './play.js';
 import { rules } from './help.js';
+import { keepOffline, switchVersion } from './offline.js';
 
 const root = document.getElementById('app');
 let urls = [];
@@ -65,34 +66,44 @@ function openFrom(c, from) {
   ], { duration: 560, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }
 
-const store = (c) => putCase(c).catch(() => toast(t('Could not save. This browser may be out of space.')));
-
 async function fix(c) {
-  const r = await fixCase(root, c);
-  if (r) await store(r.c);
-  open(r ? r.c : c);
+  const fixed = await fixCase(root, c);
+  if (fixed) await putCase(fixed).catch(complain);
+  open(fixed || c);
+}
+
+// Deleted cases leave gaps, so counting alone could give a name twice.
+function freeTitle(cases) {
+  const taken = new Set(cases.map((c) => c.title));
+  let n = cases.length + 1;
+  while (taken.has(t('Case {n}', { n }))) n++;
+  return t('Case {n}', { n });
 }
 
 async function create() {
-  const r = await scanCase(root);
-  if (!r) return home();
-  r.c.title ||= t('Case {n}', { n: (await allCases().catch(() => [])).length + 1 });
-  await store(r.c);
+  const made = await scanCase(root);
+  if (!made) return home();
+  const { c, from } = made;
+  c.title ||= freeTitle(await allCases().catch(() => []));
+  await putCase(c).catch(complain);
   persist();
-  openFrom(r.c, r.from);
+  openFrom(c, from);
 }
 
 async function backup() {
   const f = new File([await pack(await allCases())], 'casebook-backup.json', { type: 'application/json' });
-  if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f] }).catch(() => {}); return; }
+  if (navigator.canShare?.({ files: [f] })) {
+    // Closing the share sheet is a choice. Any other failure: offer a download.
+    try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
   const url = URL.createObjectURL(f);
   h('a', { href: url, download: f.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 async function restore(file) {
-  const cases = newer(unpack(await file.text()), await allCases());
-  await putCases(cases).catch(() => { throw new Problem('Could not save. This browser may be out of space.'); });
+  const cases = newer(await unpack(await file.text()), await allCases());
+  await putCases(cases);
   toast(t('Cases restored: {n}', { n: cases.length }));
   home();
 }
@@ -122,33 +133,7 @@ function menu() {
   });
 }
 
-// Offline copy. A new version is downloaded whole in the background. The app
-// switches to it on the case list only, never during a game or a scan.
-let registration = null, outdated = false;
-function switchVersion() {
-  const idle = root.querySelector('.home, .welcome') && !document.querySelector('dialog');
-  if (!idle) return;
-  if (outdated) location.reload();
-  else if (navigator.serviceWorker?.controller) registration?.waiting?.postMessage('activate');
-}
-async function keepOffline() {
-  const sw = navigator.serviceWorker;
-  if (!sw) return;
-  if (location.hostname === 'localhost') { // while developing, always use the files as they are
-    for (const reg of await sw.getRegistrations()) reg.unregister();
-    return;
-  }
-  let had = !!sw.controller; // the first one ever is this same version
-  sw.addEventListener('controllerchange', () => {
-    if (had) { outdated = true; switchVersion(); }
-    had = true;
-  });
-  registration = await sw.register('./sw.js');
-  registration.addEventListener('updatefound', () => registration.installing?.addEventListener('statechange', switchVersion));
-  // A version already waiting only shows up here a moment later.
-  setTimeout(switchVersion, 500);
-}
-
-keepOffline().catch(() => {});
+// A new version may start on the case list only.
+keepOffline(() => root.querySelector('.home, .welcome') && !document.querySelector('dialog')).catch(() => {});
 applyLang();
 if (settings.lang) home(); else welcome();

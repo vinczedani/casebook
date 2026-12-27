@@ -42,9 +42,15 @@ test('corners can be dragged, resized and rotated', async ({ page, app }) => {
 
 test('a longer scene in a sideways photo is turned upright and playable', async ({ page, app }) => {
   await app.start();
+  // The player only hears about the upright scene.
+  await page.evaluate(() => {
+    window.heard = new Set();
+    new MutationObserver(() => window.heard.add(document.querySelector('.scan-status')?.textContent)).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await app.scan(TALL_SIDEWAYS);
   await app.button('Got it').click({ timeout: 20_000 });
   await app.settled();
+  expect(await page.evaluate(() => [...window.heard].filter((s) => s?.startsWith('Found')))).toEqual(['Found a 5 × 7 scene']);
   await expect(page.locator('.tray .chip')).toHaveCount(5);
   await app.tap(34 - 4, 5); // bottom left, only on the board when it stands upright
   await app.who('B').click();
@@ -70,6 +76,47 @@ test('Fix the scene changes the board and keeps the marks', async ({ page, app }
   await app.button('Cancel').click();
   await expect(app.button('Undo')).toBeVisible();
   await app.sees('A');
+});
+
+test('looking at the corners without moving them keeps the corrections', async ({ page, app }) => {
+  await app.newGame();
+  await app.menu('Fix the scene');
+  const hatched = page.locator('rect[fill="url(#hatch)"]');
+  await expect(app.button('Corners')).toBeVisible();
+  const before = await hatched.count();
+  await app.tap(SOLUTION.B);
+  await expect(hatched).toHaveCount(before + 1);
+  await app.button('Corners').click();
+  await app.button('Continue').click();
+  await expect(app.button('Save')).toBeVisible();
+  await expect(hatched).toHaveCount(before + 1);
+});
+
+test('changing the size warns that the marks are cleared', async ({ page, app }) => {
+  await app.newGame();
+  await app.place('A', SOLUTION.A);
+  await app.menu('Fix the scene');
+  await app.button('Corners').click();
+  const warning = page.getByRole('alert');
+  await expect(warning).toBeHidden();
+  await app.button('Fewer rows').click();
+  await app.button('Continue').click();
+  await expect(warning).toContainText('all marks on the board are cleared');
+  await app.button('Cancel').click();
+  await app.sees('A');
+});
+
+test('a new case never gets the name of another', async ({ page, app }) => {
+  await app.newGame();
+  await app.home();
+  await app.scan();
+  await expect(app.button('Undo')).toBeVisible({ timeout: 15_000 });
+  await app.home();
+  await app.button('Delete Case 1').click();
+  await app.button('Delete').click();
+  await expect(app.button('Open Case 1')).toBeHidden();
+  await app.scan();
+  await expect(page.getByRole('heading', { name: 'Case 3' })).toBeVisible({ timeout: 15_000 });
 });
 
 test('a file that is not a picture is refused', async ({ page, app }) => {

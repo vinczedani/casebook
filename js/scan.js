@@ -6,12 +6,12 @@ import { capture } from './camera.js';
 import { startReader, trusted, turnsNeeded, gridPath, straightGrid } from './reader.js';
 import { alignCorners } from './corners.js';
 import { reviewPlan } from './review.js';
-import { newCase, withScene } from './game.js';
+import { newCase, startsOver, withScene } from './game.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, reducedMotion() ? 0 : ms));
 
-// Both resolve with {c, from?} or null: the case to save, and where its board
-// sat on screen.
+// Both resolve with null when cancelled. A scan gives {c, from?}: the new case,
+// and where its board sat on screen. A fix gives the corrected case.
 export const scanCase = (root) => withReader(root, (reader) => scan(root, reader));
 export const fixCase = (root, c) => withReader(root, (reader) => fix(root, reader, c));
 
@@ -31,10 +31,7 @@ async function scan(root, reader) {
     },
   });
   if (!shot) return null;
-  let page = await analyse(root, reader, shot, 0);
-  // Held sideways, the phone cannot tell which way is up. The page can.
-  const turns = turnsNeeded(page.grids);
-  if (turns) page = await analyse(root, reader, shot, turns);
+  const page = await analyse(root, reader, shot, { upright: true });
   if (trusted(page.grids)) {
     const reading = await reader.read(page.grids);
     return { c: newCase(await toScene(page, reading), ''), from: page.from };
@@ -49,10 +46,10 @@ async function fix(root, reader, c) {
   let page = null;
   if (c.photo) {
     const source = await decode(c.photo);
-    page = { source, turns: 0, canvas: await reader.load(source, 0), grids: c.grids, file: c.photo };
+    page = { source, turns: 0, canvas: reader.load(source, 0), grids: c.grids, file: c.photo };
   }
-  const r = await correct(root, reader, { page, reading }, true);
-  return r && { c: withScene(c, await toScene(r.page, r.reading)) };
+  const r = await correct(root, reader, { page, reading }, c);
+  return r && withScene(c, await toScene(r.page, r.reading), r.page?.turns);
 }
 
 // page = {source, turns, canvas, grids}; grid coordinates refer to `canvas`.
@@ -63,16 +60,26 @@ async function toScene(page, { plan, board, file }) {
   return { ...scene, grids: page.grids, photo: page.file || await toBlob(draw(page.source, 2400, page.turns), 0.8) };
 }
 
-// Finds the grids while the photo is on screen.
-async function analyse(root, reader, source, turns) {
+// Finds the grids while the photo is on screen. `upright`: a phone held
+// sideways cannot tell which way is up, but the page can, so turn it if needed.
+async function analyse(root, reader, source, { turns = 0, upright = false }) {
   const status = h('p', { class: 'scan-status', role: 'status' }, t('Looking for clues…'));
-  const preview = draw(source, 1800, turns);
-  const lines = svg('svg', { viewBox: `0 0 ${preview.width} ${preview.height}` });
-  const stage = h('div', { class: 'scan-photo sweeping', style: `aspect-ratio:${preview.width}/${preview.height}` }, preview, lines, h('div', { class: 'beam' }));
-  root.replaceChildren(h('main', { class: 'scan' }, stage, status));
-
-  const canvas = await reader.load(source, turns);
-  const [grids] = await Promise.all([reader.find(), wait(1100)]);
+  const main = h('main', { class: 'scan' });
+  let stage, lines, canvas;
+  const look = () => {
+    const preview = draw(source, 1800, turns);
+    lines = svg('svg', { viewBox: `0 0 ${preview.width} ${preview.height}` });
+    stage = h('div', { class: 'scan-photo sweeping', style: `aspect-ratio:${preview.width}/${preview.height}` }, preview, lines, h('div', { class: 'beam' }));
+    main.replaceChildren(stage, status);
+    canvas = reader.load(source, turns);
+    return reader.find();
+  };
+  root.replaceChildren(main);
+  const swept = wait(1100);
+  let grids = await look();
+  const more = upright ? turnsNeeded(grids) : 0;
+  if (more) { turns += more; grids = await look(); }
+  await swept;
   stage.classList.remove('sweeping');
   const page = { source, turns, canvas, grids, found: !!grids.scene };
   if (!page.found) {
@@ -91,20 +98,24 @@ async function analyse(root, reader, source, turns) {
 
 // Back and forth between the plan and the corners until the player is happy.
 // Without a reading there is nothing to check yet, so the corners come first.
-async function correct(root, reader, { page, reading }, fixing = false) {
+// `old`: the case being fixed, if it is not a new one.
+async function correct(root, reader, { page, reading }, old = null) {
   for (;;) {
     if (reading) {
-      const note = fixing || page.grids.plan
+      const note = old || page.grids.plan
         ? t('Tap a square to correct it. For walls, choose Wall and tap a square near its edge.')
         : t('The small plan was not found, so mark blocked squares and walls yourself, or line it up under Corners.');
-      const r = await reviewPlan(root, reading, { fixing, note, corners: !!page });
+      const warning = old && startsOver(old, reading.plan, page?.turns) && t('The size or direction changed. If you save, all marks on the board are cleared.');
+      const r = await reviewPlan(root, reading, { fixing: !!old, note, warning, corners: !!page });
       if (!r) return null;
       if (r !== 'corners') return { page, reading, title: r.title };
     }
     const grids = await alignCorners(root, reader, page.canvas, page.grids);
     if (grids === 'rotate') {
-      page = await analyse(root, reader, page.source, page.turns + 1);
+      page = await analyse(root, reader, page.source, { turns: page.turns + 1 });
       reading = page.found && await reader.read(page.grids);
+    } else if (reading && grids && grids.scene === page.grids.scene && grids.plan === page.grids.plan) {
+      continue; // nothing was moved: keep what was corrected by hand
     } else if (grids) {
       page = { ...page, grids };
       reading = await reader.read(grids);

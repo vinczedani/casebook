@@ -93,6 +93,7 @@ export const hu = {
   'Open the case': 'Ügy megnyitása',
   'Tap a square to correct it. For walls, choose Wall and tap a square near its edge.': 'Koppints egy mezőre a javításhoz. Falhoz válaszd a Fal gombot, és koppints a mező széléhez közel.',
   'The small plan was not found, so mark blocked squares and walls yourself, or line it up under Corners.': 'A kis alaprajzot nem találtam, ezért jelöld be te a foglalt mezőket és a falakat, vagy igazítsd be a Sarkok alatt.',
+  'The size or direction changed. If you save, all marks on the board are cleared.': 'Megváltozott a méret vagy az irány. Ha mented, minden jelölés lekerül a rácsról.',
 
   // playing
   'Victim': 'Áldozat',
@@ -119,14 +120,13 @@ export const hu = {
   'Case closed: {name}': 'Ügy lezárva: {name}',
   'Case closed': 'Megoldva',
   'Reopen': 'Újranyitás',
-  'Trying a theory': 'Feltevés kipróbálása',
+  'New marks are only a theory': 'Az új jelölések csak feltevések',
   'Discard': 'Elvetés',
   'Keep': 'Megtartás',
   'Everyone is placed': 'Mindenki a helyén',
   'Name the murderer': 'Ki a gyilkos?',
   'Two people share a row or column': 'Ketten vannak egy sorban vagy oszlopban',
   'A row or column has no squares left': 'Egy sorban vagy oszlopban nem maradt hely',
-  'New marks are now a theory you can keep or discard.': 'Az új jelölések most csak feltevések: megtarthatod vagy elvetheted őket.',
   'Clue pages': 'Nyomok',
   'Scan the suspects page too and the clues stay next to the board.': 'Olvasd be a gyanúsítottak oldalát is, így a nyomok a rács mellett lesznek.',
   'Scan suspects': 'Gyanúsítottak beolvasása',

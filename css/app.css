@@ -27,6 +27,7 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 .bar { display: flex; align-items: center; gap: 2px; padding: 4px 6px; min-height: 52px; }
 .bar h1 { font-size: 20px; flex: 1; min-width: 0; }
 .note { color: var(--soft); font-size: 14px; margin: 8px 16px; }
+.note b { display: block; color: var(--bad); margin-bottom: 4px; }
 
 /* casebook */
 .home { min-height: 100dvh; max-width: 760px; margin: auto; padding: env(safe-area-inset-top) 10px calc(110px + env(safe-area-inset-bottom)); }
@@ -127,13 +128,15 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 .banner button { min-height: 44px; padding: 0 8px; color: var(--lamp); font-weight: 600; }
 .banner.bad span { color: var(--bad); } .banner.good span { color: var(--good); }
 .tools { display: flex; gap: 6px; padding: 7px 8px 5px; }
-.tools button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--panel); display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 14px; transition: background .2s, color .2s, transform .15s; }
+.tools button { flex: 1; min-height: 44px; border-radius: 12px; background: var(--panel); display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 14px; white-space: nowrap; transition: background .2s, color .2s, transform .15s; }
 .tools button:active { transform: scale(.95); }
 .tools .icon { width: 18px; height: 18px; }
 .tools .on { background: var(--paper); color: #251b2e; font-weight: 600; }
 .tools .trial.on { background: #ffb020; }
-.tray { display: flex; gap: 4px; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.tray { display: flex; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; flex: none; }
 .tray::-webkit-scrollbar { display: none; }
+/* Seven fit on a small phone; of more, one is cut off to show that it scrolls. */
+.tray .chip { flex: 1 0 46px; max-width: 66px; }
 .chip { position: relative; width: 58px; flex: none; padding: 5px 2px 3px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; transition: background .2s, opacity .2s; }
 .chip small { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.on { background: var(--line); }
@@ -170,7 +173,7 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 .sheet-body { padding: 4px 16px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .sheet-body p { margin: 4px 0; color: var(--soft); }
 .sheet-body ol { padding-left: 22px; margin: 4px 0; }
-.sheet-body ul { padding-left: 20px; margin: 4px 0; } .sheet-body li { margin-bottom: 8px; }
+.sheet-body li { margin-bottom: 8px; }
 .sheet.tall { height: 94dvh; max-height: 94dvh; } .sheet.tall .sheet-body { flex: 1; overflow: hidden; }
 .item { text-align: left; min-height: 50px; padding: 0 4px; border-bottom: 1px solid var(--line); }
 .item.warn { color: var(--bad); border: 0; }
@@ -203,6 +206,7 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 @media (min-width: 700px) { .sheet { margin: auto; border-radius: 20px; } }
 
+@media (max-width: 350px), (orientation: landscape) and (max-height: 560px) { .tools { gap: 4px; } .tools button { gap: 3px; font-size: 13px; } .tools .icon { width: 15px; height: 15px; } }
 @media (max-height: 740px) { .banner:not([hidden]) + .clue .clue-empty p { display: none; } }
 .dock > .btn:only-child { flex: 1; }
 
@@ -218,6 +222,7 @@ input[type=text] { width: 100%; min-width: 0; height: 46px; border-radius: 12px;
   .play, .scan:has(.dock) { display: grid; max-width: none; grid-template-columns: min(100dvh, 100vw - 320px) minmax(0, 1fr); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
   .play { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
   .play > *, .scan:has(.dock) > * { grid-column: 2; min-width: 0; }
+  .play > .clue { grid-row: 5; } /* also while there is no banner above it */
   .play > .board-frame, .scan > .board-frame { grid-column: 1; grid-row: 1 / -1; max-height: 100dvh; align-self: center; }
   .scan:has(.dock) > .scan-photo { grid-column: 1; grid-row: 1 / -1; height: 100dvh; margin: 0 auto; }
   .scan:has(.dock) { grid-template-rows: auto auto auto 1fr; }

@@ -6,7 +6,7 @@ let ctx = null; // working-size photo
 let full = null; // sharper copy, used only for the board picture
 
 const handlers = {
-  load({ small, large }) { ctx = prepare(small); full = large; return true; },
+  load({ small, large }) { ctx = full = null; ctx = prepare(small); full = large; },
   find() { return findGrids(ctx); },
   snap(grid) { return snap(ctx, grid); },
   read(grid) { return readPlan(ctx.img, grid); },
